@@ -9,7 +9,13 @@ In `Đặc tả giao diện` (`Mô tả tương tác`) and `Business Rules`, eve
 - ✅ `Click button Save > Lưu ảnh vào Gallery và mở màn Result.`
 - ❌ `Khi người dùng nhấn vào nút Save thì hệ thống sẽ tiến hành lưu ảnh…`
 
-## 2. One step = one single Actor (`User` or `System`) in Flows
+## 2. Strict Flow Definitions (`Basic` / `Alternative` / `Exceptional`) & One Actor per Row
+
+Classify every flow strictly by whether it achieves the Use Case goal:
+- **`Basic Flow`:** The primary Happy Case path users normally follow to **achieve the Use Case goal**.
+- **`Alternative Flow`:** Branching paths / alternative options where the user and system take different steps to **still achieve the same Use Case goal**. Omit trivial 1-click actions or simple navigations already described in `Đặc tả giao diện`.
+- **`Exceptional Flow`:** Error, blocked, missing-permission, or rejection scenarios where the Use Case **ends unsuccessfully (does NOT achieve the Use Case goal)**.
+- **Separate tables per branch:** Always place each `AF-1`, `AF-2`, ... and each `EF-1`, `EF-2`, ... in its own independent table with a bold title (`**AF-1: ...**`, `**EF-1: ...**`) above it.
 
 In `Basic Flow`, `Alternative Flow`, and `Exceptional Flow`, **never use `User / System`** and **never merge a user action and system processing/UI display onto the same `User` row with `>`**. Put what `User` does on a `User` row, and what `System` checks, processes, or displays on the next `System` row(s). For multi-step branches, number `AF-1.1`, `AF-1.2`, ... (anchor on `AF-1.1`) and omit `"Tại BF-X:"` prefixes.
 

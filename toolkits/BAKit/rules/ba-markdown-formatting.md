@@ -31,7 +31,7 @@ Ensure all generated Markdown and Word documents are syntactically correct, rend
   - **UI Specification (`ID | Thành phần | Loại | Mô tả tương tác`):** `0.45"` | `1.55"` | `1.05"` | `3.45"` (room for the element image)
   - **Screen grid (3 images):** `2.17"` | `2.17"` | `2.16"`, cells centered
   - **Use Case attributes (`Thuộc tính | Giá trị`: Mã UC, Trigger, Pre-condition, Post-condition):** same as the document header
-  - **Use Case Flows (`Step | Actor | Action | Note/References`):** `0.65"` (`10%`) | `0.85"` (`13%`) | `4.00"` (`62%`) | `1.00"` (`15%`)
+  - **Use Case Flows (`Step | Actor | Action | Note/References`):** `0.65"` (`10%`) | `0.85"` (`13%`) | `4.25"` (`65%`) | `0.75"` (`12%`)
   - **Word (`.docx`) Table Pagination:** Never repeat table header rows across page breaks (strip `<w:tblHeader/>` from all rows), and always set `<w:cantSplit/>` on every table row so no single row is split across two pages.
 
 ### 2. Self-Validation Checklist (MUST run before finalizing output)

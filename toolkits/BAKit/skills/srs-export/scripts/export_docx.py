@@ -11,7 +11,7 @@ Applies the workspace Word rules (ba-markdown-formatting):
       Thuộc tính | Giá trị                      1.60 | 4.90
       Rule ID | Tên rule | Mô tả                0.90 | 1.80 | 3.80
       ID | Thành phần | Loại | Mô tả tương tác  0.45 | 1.55 | 1.05 | 3.45
-      Step | Actor | Action | Note/References  0.65 | 0.85 | 4.00 | 1.00
+      Step | Actor | Action | Note/References  0.65 | 0.85 | 4.25 | 0.75
       screen grid (3 images)                   2.17 | 2.17 | 2.16
   - no repeated table headers across page breaks (`w:tblHeader` removed) and `w:cantSplit` on every row;
   - <br> inside cells becomes a real line break;
@@ -48,7 +48,7 @@ WIDTHS = {
     ("rule id", "tên rule", "mô tả"): [0.90, 1.80, 3.80],
     ("stt", "rule id", "tên rule", "mô tả"): [0.55, 0.85, 1.65, 3.45],
     ("id", "thành phần", "loại", "mô tả tương tác"): [0.45, 1.55, 1.05, 3.45],
-    ("step", "actor", "action", "note/references"): [0.65, 0.85, 4.00, 1.00],
+    ("step", "actor", "action", "note/references"): [0.65, 0.85, 4.25, 0.75],
 }
 PAGE_WIDTH_IN = 6.5
 MAX_DIAGRAM_HEIGHT_IN = 8.0

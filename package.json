@@ -1,6 +1,6 @@
 {
   "name": "ba-space",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "description": "Business Analyst workspace manager with screen inspection, competitor analysis, and AI agent harnesses",
   "scripts": {
     "build:web": "node scripts/build-web.mjs",
@@ -34,7 +34,11 @@
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/cli": "^2.13.0",
     "@types/node": "^25.6.2",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "esbuild": "^0.28.0",
+    "postcss": "^8.5.35",
+    "postcss-value-parser": "^4.2.0",
     "typescript": "^6.0.3"
   },
   "repository": {
@@ -43,5 +47,13 @@
   },
   "allowScripts": {
     "esbuild@0.28.0": true
+  },
+  "dependencies": {
+    "@astryxdesign/core": "^0.7.25",
+    "@astryxdesign/theme-neutral": "^0.7.25",
+    "@stylexjs/stylex": "^0.19.2",
+    "lucide-react": "^1.91.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }

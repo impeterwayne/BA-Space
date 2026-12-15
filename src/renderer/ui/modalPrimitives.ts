@@ -33,17 +33,6 @@ function createModalPrimitives(dom, options: { onHide?: () => void } = {}) {
     }
   }
 
-  function showToast(message, type = 'info') {
-    const toast = document.createElement('div');
-    toast.className = `toast ${type}`;
-    toast.textContent = message;
-    dom.toastContainer.appendChild(toast);
-    setTimeout(() => {
-      toast.style.animation = 'toastOut 0.2s ease-out forwards';
-      setTimeout(() => toast.remove(), 200);
-    }, 3500);
-  }
-
   function initializeModalPrimitives() {
     dom.modalCloseBtn.addEventListener('click', hideModal);
     dom.modalOverlay.addEventListener('click', (e) => {
@@ -54,7 +43,6 @@ function createModalPrimitives(dom, options: { onHide?: () => void } = {}) {
   return {
     showModal,
     hideModal,
-    showToast,
     initializeModalPrimitives,
   };
 }

@@ -1,3 +1,5 @@
+import { mountWorkspace } from './ui/workspace';
+
 /* ═══════════════════════════════════════════════════════
    BA Space — Renderer (Workspace + Sidebar)
    ═══════════════════════════════════════════════════════ */
@@ -69,15 +71,10 @@ const dom = {
   btnMinimize: $('#btn-minimize'),
   btnMaximize: $('#btn-maximize'),
   btnClose: $('#btn-close'),
-  btnSettings: $('#btn-settings'),
   settingsScreen: $('#settings-screen'),
   btnCloseSettings: $('#btn-close-settings'),
-  btnAddProject: $('#btn-add-project'),
-  btnAddFirst: $('#btn-add-first'),
   projectsContainer: $('#projects-container'),
   loadingState: $('#loading-state'),
-  emptyState: $('#empty-state'),
-  toastContainer: $('#toast-container'),
   modalOverlay: $('#modal-overlay'),
   modal: $('#modal'),
   modalTitle: $('#modal-title'),
@@ -104,13 +101,7 @@ const dom = {
   resourcesProjectPath: $('#resources-project-path'),
   btnObsidian: $('#btn-obsidian'),
   dashboardEmptyState: $('#dashboard-empty-state'),
-  btnDashboardAddFirst: $('#btn-dashboard-add-first'),
-  btnDashboardEmptySettings: $('#btn-dashboard-empty-settings'),
   dashboardViewer: $('#dashboard-viewer'),
-  dashProjectName: $('#dash-project-name'),
-  dashProjectPath: $('#dash-project-path'),
-  dashBtnCopyPath: $('#dash-btn-copy-path'),
-  dashBtnRevealPath: $('#dash-btn-reveal-path'),
   dashFigmaStatusPill: $('#dash-figma-status-pill'),
   dashFigmaActions: $('#dash-figma-actions'),
   dashFigmaBody: $('#dash-figma-body'),
@@ -130,18 +121,12 @@ const dom = {
   dashSectionAgentToolkit: $('#dash-section-agent-toolkit'),
   dashToolkitHeader: $('#dash-toolkit-header'),
   dashToolkitBody: $('#dash-toolkit-body') as HTMLElement | null,
-  dashToolkitStatusPill: $('#dash-toolkit-status-pill'),
-  dashToolkitCountBadge: $('#dash-toolkit-count-badge'),
   dashSectionCompetitors: $('#dash-section-competitors'),
   dashBtnImportCompApk: $('#dash-btn-import-comp-apk'),
-  dashCompBadge: $('#dash-comp-badge'),
-  dashBtnAddCompetitor: $('#dash-btn-add-competitor'),
-  dashBtnSyncConfig: $('#dash-btn-sync-config'),
   dashCompetitorList: $('#dash-competitor-list'),
   dashBtnViewGrid: $('#dash-btn-view-grid'),
   dashBtnViewList: $('#dash-btn-view-list'),
   titlebarCrumbProject: $('#titlebar-crumb-project'),
-  welcomeStatusName: $('#welcome-status-name'),
   btnManageSymlinks: $('#btn-manage-symlinks'),
   btnToggleWorkspaceSidebar: $('#btn-toggle-workspace-sidebar'),
   sidebarResizeHandle: $('#sidebar-resize-handle'),
@@ -168,7 +153,6 @@ const dom = {
   btnBrowseObsidianVault: $('#btn-browse-obsidian-vault'),
   btnBrowseScrcpy: $('#btn-browse-scrcpy'),
   btnBrowseReaKit: $('#btn-browse-reakit') as HTMLButtonElement | null,
-  btnAgentToolkitApplyAll: $('#btn-agent-toolkit-apply-all') as HTMLButtonElement | null,
   symlinkScreen: $('#symlink-screen'),
   btnCloseSymlinkScreen: $('#btn-close-symlink-screen'),
   symlinkScreenActiveName: $('#symlink-screen-active-name'),
@@ -239,7 +223,6 @@ const isMac = window.api.platform === 'darwin';
 const FILE_MANAGER_LABEL = isMac ? 'Finder' : 'Explorer';
 // macOS: swap Windows-only wording and path examples in the static markup.
 if (isMac) {
-  dom.dashBtnRevealPath?.setAttribute('title', 'Reveal in Finder');
   if (dom.btnExplorer) {
     dom.btnExplorer.setAttribute('title', 'Open in Finder');
     dom.btnExplorer.setAttribute('aria-label', 'Open in Finder');
@@ -267,7 +250,6 @@ dom.btnToggleWorkspaceSidebar.addEventListener('click', () => {
   setWorkspaceSidebarCollapsed(!state.workspaceSidebarCollapsed);
 });
 
-dom.btnSettings.addEventListener('click', showSettingsScreen);
 dom.btnCloseSettings.addEventListener('click', hideSettingsScreen);
 
 // ── Integrations Settings Actions ─────────────────────
@@ -332,8 +314,6 @@ for (const input of settingsInputs) {
 
 
 // ── Add Project ────────────────────────────────────────
-dom.btnAddProject.addEventListener('click', addProject);
-dom.btnAddFirst.addEventListener('click', addProject);
 
 async function addProject() {
   const result = await window.api.addProject();
@@ -599,10 +579,6 @@ function bindProjectQuickAction(buttonEl, openFn, toastMessage) {
   });
 }
 
-function sidebarActionButtonHTML({ action, path, title, icon, danger = false }) {
-  return `<button class="sidebar-icon-btn${danger ? ' danger' : ''}" data-action="${action}" data-path="${esc(path)}" title="${title}">${icon}</button>`;
-}
-
 const {
   configureModalFooter,
   focusModalInputLater,
@@ -611,7 +587,19 @@ const {
 } = createModalHelpers(dom);
 
 let activeUpdateModal: { update: (nextState: AppUpdateState) => void } | null = null;
-const { showModal, hideModal, showToast, initializeModalPrimitives } = createModalPrimitives(dom, {
+const { render: renderWorkspace, showToast, renderToolkit } = mountWorkspace({
+  addProject,
+  settings: showSettingsScreen,
+  select: switchProjectContext,
+  options: showProjectOptionsMenu,
+  subtitle: formatSidebarProjectSubtitle,
+  sync: syncProjectConfig,
+  toggleToolkit: toggleToolkitComponents,
+  addCompetitor,
+  importApk: handleImportCompetitorApk,
+});
+
+const { showModal, hideModal, initializeModalPrimitives } = createModalPrimitives(dom, {
   onHide: () => {
     activeUpdateModal = null;
   },
@@ -2024,42 +2012,12 @@ function renderDashboardCompetitors(activeProject: any) {
   if (!dom.dashCompetitorList) return;
   const competitors = Array.isArray(activeProject.competitors) ? activeProject.competitors : [];
 
-  if (dom.dashCompBadge) {
-    dom.dashCompBadge.textContent = `${competitors.length} Competitor${competitors.length === 1 ? '' : 's'}`;
-  }
-
-  if (competitors.length === 0) {
-    dom.dashCompetitorList.innerHTML = `
-      <div class="dash-comp-empty">
-        <div class="dash-comp-empty-icon">
-          ${icons.agentToolkit || '<img src="icons/agent-toolkit.svg" width="22" height="22" />'}
-        </div>
-        <div class="dash-comp-empty-title">No Competitor Apps Configured</div>
-        <div style="display: flex; gap: 8px; justify-content: center; margin-top: 8px; flex-wrap: wrap;">
-          <button type="button" class="btn-primary btn-small dash-comp-empty-btn" id="dash-btn-empty-add-comp">
-            ${icons.plus || '+'}
-            <span>Add Competitor App</span>
-          </button>
-          <button type="button" class="btn-secondary btn-small dash-comp-empty-btn" id="dash-btn-empty-import-apk" title="Import competitor app from an APK file">
-            ${icons.apk || icons.android}
-            <span>Import APK</span>
-          </button>
-        </div>
-      </div>
-    `;
-
-    const emptyAddBtn = dom.dashCompetitorList.querySelector('#dash-btn-empty-add-comp');
-    if (emptyAddBtn) {
-      emptyAddBtn.addEventListener('click', () => {
-        if (dom.dashBtnAddCompetitor) dom.dashBtnAddCompetitor.click();
-      });
-    }
-    const emptyImportBtn = dom.dashCompetitorList.querySelector('#dash-btn-empty-import-apk');
-    if (emptyImportBtn) {
-      emptyImportBtn.addEventListener('click', () => {
-        void handleImportCompetitorApk();
-      });
-    }
+  // An async competitor update can finish after switching projects.
+  if (activeProject.path !== getActiveProject()?.path) return;
+  renderWorkspace(state.projects, activeProject);
+  dom.dashCompetitorList.classList.toggle('hidden', !competitors.length);
+  if (!competitors.length) {
+    dom.dashCompetitorList.replaceChildren();
     return;
   }
 
@@ -2915,8 +2873,9 @@ function renderDashboardViewer() {
     dom.dashboardViewer.style.display = 'none';
     const settingsOpen = dom.settingsScreen && !dom.settingsScreen.classList.contains('hidden');
     const modalOpen = dom.modalOverlay && dom.modalOverlay.style.display !== 'none';
-    if (!settingsOpen && !modalOpen && dom.btnDashboardAddFirst instanceof HTMLElement) {
-      dom.btnDashboardAddFirst.focus({ preventScroll: true });
+    renderWorkspace(state.projects, null);
+    if (!settingsOpen && !modalOpen) {
+      document.getElementById('btn-dashboard-add-first')?.focus({ preventScroll: true });
     }
     return;
   }
@@ -2924,50 +2883,10 @@ function renderDashboardViewer() {
   dom.dashboardEmptyState.style.display = 'none';
   dom.dashboardViewer.style.display = 'flex';
 
-  if (dom.dashProjectName) dom.dashProjectName.textContent = activeProject.name;
-  const currentPath = activeProject.path;
-  if (dom.dashProjectPath) {
-    dom.dashProjectPath.textContent = currentPath;
-    dom.dashProjectPath.title = currentPath;
-  }
   renderCompetitorConflictBanner(activeProject);
   void refreshAgentToolkitStatus();
   renderDashboardCompetitors(activeProject);
   renderProjectResourcesScreen();
-}
-
-// ── Dashboard Event Listeners ──
-if (dom.btnDashboardAddFirst) {
-  dom.btnDashboardAddFirst.addEventListener('click', () => {
-    if (dom.btnAddProject) dom.btnAddProject.click();
-  });
-}
-
-if (dom.btnDashboardEmptySettings) {
-  dom.btnDashboardEmptySettings.addEventListener('click', () => {
-    void showSettingsScreen();
-  });
-}
-
-if (dom.dashBtnCopyPath) {
-  dom.dashBtnCopyPath.addEventListener('click', () => {
-    const activeProject = getActiveProject();
-    const currentPath = activeProject?.path;
-    if (currentPath) {
-      navigator.clipboard.writeText(currentPath);
-      showToast('Project path copied to clipboard', 'info');
-    }
-  });
-}
-
-if (dom.dashBtnRevealPath) {
-  dom.dashBtnRevealPath.addEventListener('click', () => {
-    const activeProject = getActiveProject();
-    const currentPath = activeProject?.path;
-    if (currentPath) {
-      void window.api.openInExplorer(currentPath);
-    }
-  });
 }
 
 function applyDashboardViewMode(mode: 'grid' | 'list') {
@@ -3176,49 +3095,44 @@ if (dom.dashBtnBrowserChecklist) {
   });
 }
 
-if (dom.dashBtnAddCompetitor) {
-  dom.dashBtnAddCompetitor.addEventListener('click', () => {
-    const activeProject = getActiveProject();
-    if (!activeProject) {
-      showToast('Please select a project first', 'error');
-      return;
-    }
-    openCompetitorModal({
-      project: activeProject,
-      dom,
-      icons,
-      configureModalFooter,
-      showModal,
-      hideModal,
-      showToast,
-      focusModalInputLater,
-      bindModalEnterSubmit,
-      withAsyncButtonState,
-      onSuccess: (updated: any) => {
-        activeProject.competitors = updated.competitors;
-        renderDashboardCompetitors(activeProject);
-      },
-    });
+function addCompetitor() {
+  const activeProject = getActiveProject();
+  if (!activeProject) {
+    showToast('Please select a project first', 'error');
+    return;
+  }
+  openCompetitorModal({
+    project: activeProject,
+    dom,
+    icons,
+    configureModalFooter,
+    showModal,
+    hideModal,
+    showToast,
+    focusModalInputLater,
+    bindModalEnterSubmit,
+    withAsyncButtonState,
+    onSuccess: (updated: any) => {
+      activeProject.competitors = updated.competitors;
+      renderDashboardCompetitors(activeProject);
+    },
   });
 }
 
-if (dom.dashBtnSyncConfig) {
-  dom.dashBtnSyncConfig.addEventListener('click', async () => {
-    const activeProject = getActiveProject();
-    if (!activeProject) {
-      showToast('Please select a project first', 'error');
-      return;
-    }
-    showToast('Syncing to .agents/config/ba-project-config.md...', 'info');
-    const res = await window.api.syncBaProjectConfig({
-      projectPath: activeProject.path,
-    });
-    if (res?.success) {
-      showToast('Successfully synced to ba-project-config.md!', 'success');
-    } else {
-      showToast(`Sync failed: ${res?.error || 'Unknown error'}`, 'error');
-    }
-  });
+async function syncProjectConfig() {
+  const activeProject = getActiveProject();
+  if (!activeProject) {
+    showToast('Please select a project first', 'error');
+    return;
+  }
+  const res = await window.api.syncBaProjectConfig({
+    projectPath: activeProject.path,
+  }).catch(error => ({ success: false, error: error.message }));
+  if (res?.success) {
+    showToast('Successfully synced to ba-project-config.md!', 'success');
+  } else {
+    showToast(`Sync failed: ${res?.error || 'Unknown error'}`, 'error');
+  }
 }
 
 if (dom.btnManageSymlinks) {
@@ -3234,9 +3148,7 @@ if (dom.btnManageSymlinks) {
 
 async function loadWorkspaces() {
   if (!state.projects || state.projects.length === 0) {
-    dom.projectsContainer.innerHTML = '';
     dom.projectsContainer.style.display = 'none';
-    dom.emptyState.style.display = 'none';
     dom.loadingState.style.display = '';
   }
 
@@ -3275,100 +3187,17 @@ function formatSidebarProjectSubtitle(project: any): string {
 
 function renderSidebar() {
   if (!state.projects.length) {
-    dom.projectsContainer.innerHTML = '';
-    dom.projectsContainer.style.display = 'none';
-    dom.emptyState.style.display = '';
     state.activeProjectPath = null;
-    updateSidebarActiveState();
-    return;
-  }
-  dom.emptyState.style.display = 'none';
-  dom.projectsContainer.style.display = '';
-
-  if (!state.activeProjectPath || !state.projects.some((p) => p.path === state.activeProjectPath)) {
+  } else if (!state.projects.some(project => project.path === state.activeProjectPath)) {
     state.activeProjectPath = state.projects[0].path;
   }
-
-  const itemsHtml = state.projects.map((project) => {
-    const isActive = project.path === state.activeProjectPath;
-    const subtitle = formatSidebarProjectSubtitle(project);
-    const optionsButton = sidebarActionButtonHTML({
-      action: 'project-options',
-      path: project.path,
-      title: 'Options',
-      icon: icons.moreVertical,
-    });
-    return `
-      <div class="sidebar-project-item ${isActive ? 'active' : ''}" data-project-path="${esc(project.path)}" title="${esc(project.path)}">
-        <div class="sidebar-project-icon">${esc(getWorkspaceInitials(project.name))}</div>
-        <div class="sidebar-project-info">
-          <div class="sidebar-project-name">${esc(project.name)}</div>
-          ${subtitle ? `<div class="sidebar-project-sub">${esc(subtitle)}</div>` : ''}
-        </div>
-        <div class="sidebar-project-actions">
-          ${optionsButton}
-        </div>
-      </div>
-    `;
-  }).join('');
-
-  dom.projectsContainer.innerHTML = `<div class="sidebar-project-list">${itemsHtml}</div>`;
-
-  dom.projectsContainer.querySelectorAll('.sidebar-project-item').forEach((itemEl) => {
-    if (!(itemEl instanceof HTMLElement)) return;
-    const projectPath = itemEl.dataset.projectPath || '';
-    const project = state.projects.find((p) => p.path === projectPath);
-    if (!project) return;
-
-    itemEl.addEventListener('click', (e) => {
-      const target = e.target;
-      if (target instanceof Element && target.closest('.sidebar-project-actions')) return;
-      switchProjectContext(project.path);
-    });
-
-    itemEl.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      showProjectOptionsMenu(project, e.clientX, e.clientY);
-    });
-
-    itemEl.querySelector('[data-action="project-options"]')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      showProjectOptionsMenu(project, (e as MouseEvent).clientX, (e as MouseEvent).clientY);
-    });
-  });
-
   updateSidebarActiveState();
 }
 
-function getWorkspaceInitials(name: string) {
-  if (!name) return '';
-  const first = name.charAt(0);
-  const nextUpper = name.substring(1).match(/[A-Z]/);
-  if (nextUpper) {
-    return first + nextUpper[0];
-  }
-  return name.substring(0, 2);
-}
-
 function updateSidebarActiveState() {
-  document.querySelectorAll('.sidebar-project-item').forEach((el) => {
-    if (!(el instanceof HTMLElement)) return;
-    el.classList.toggle('active', el.dataset.projectPath === state.activeProjectPath);
-  });
-
   const activeProject = getActiveProject();
   const titlebarProject = dom.titlebarCrumbProject || document.getElementById('titlebar-crumb-project');
-  const welcomeStatusName = dom.welcomeStatusName || document.getElementById('welcome-status-name');
-
-  if (activeProject) {
-    if (titlebarProject) titlebarProject.textContent = activeProject.name;
-    if (welcomeStatusName) welcomeStatusName.textContent = activeProject.name;
-  } else {
-    if (titlebarProject) titlebarProject.textContent = 'BA Space';
-    if (welcomeStatusName) welcomeStatusName.textContent = 'Add or select a project to get started';
-  }
-
+  if (titlebarProject) titlebarProject.textContent = activeProject?.name || 'BA Space';
   renderDashboardViewer();
 }
 
@@ -3854,23 +3683,10 @@ function setDashboardToolkitCollapsed(collapsed: boolean, { persist = true } = {
   }
 }
 
-if (dom.dashToolkitHeader) {
-  dom.dashToolkitHeader.addEventListener('click', (e: Event) => {
-    const target = e.target as HTMLElement | null;
-    if (target?.closest('.dash-section-actions, button')) return;
-    const isCollapsed = dom.dashSectionAgentToolkit?.classList.contains('collapsed') ?? true;
-    setDashboardToolkitCollapsed(!isCollapsed);
-  });
-
-  dom.dashToolkitHeader.addEventListener('keydown', (e: KeyboardEvent) => {
-    if (e.key !== 'Enter' && e.key !== ' ') return;
-    const target = e.target as HTMLElement | null;
-    if (target?.closest('.dash-section-actions, button')) return;
-    e.preventDefault();
-    const isCollapsed = dom.dashSectionAgentToolkit?.classList.contains('collapsed') ?? true;
-    setDashboardToolkitCollapsed(!isCollapsed);
-  });
-}
+dom.dashToolkitHeader?.addEventListener('click', () => {
+  const isCollapsed = dom.dashSectionAgentToolkit?.classList.contains('collapsed') ?? true;
+  setDashboardToolkitCollapsed(!isCollapsed);
+});
 
 setDashboardToolkitCollapsed(loadDashboardToolkitCollapsed(), { persist: false });
 
@@ -4000,7 +3816,7 @@ const BAKIT_COMPONENTS = [
     name: 'BA Skills & Templates (specs, user-flow, checklist, competitor & Figma analysis, audits, QC, diagrams, Minipower, Office)',
     folderName: '.agents/skills',
     sourceFolder: 'skills',
-    description: '44 skills: ba-templates, apk-feature-extractor (Markdown + Excel), research-feature-checklist, ba-checklist, apk-code-index, competitor-app-analysis, mobilerun, figma-ba-analysis, product-decision, specs (docs/project-srs.md), use-case-writer, user-flow (render_diagrams.py), srs-export, user-story-ac-writer, minipower (18 DOCs), BA-audit-SRS/QnA, global-impact-analyzer/executor, ba-architect/auditor/challenger/consistency/validation, test-cases, qc-* suite, drawio-ai-kit + drawio-*, bpmn-generator, mermaidjs-v11, docx, pdf, document-extraction, brainstorm-features, problem-solving, sequential-thinking.'
+    description: '45 skills: ba-templates, apk-feature-extractor (Markdown + Excel), research-feature-checklist, ba-checklist, apk-code-index, competitor-app-analysis, mobilerun, figma-ba-analysis, product-decision, specs (docs/project-srs.md), use-case-writer, user-flow (render_diagrams.py), srs-export, prd-html-export, user-story-ac-writer, minipower (18 DOCs), BA-audit-SRS/QnA, global-impact-analyzer/executor, ba-architect/auditor/challenger/consistency/validation, test-cases, qc-* suite, drawio-ai-kit + drawio-*, bpmn-generator, mermaidjs-v11, docx, pdf, document-extraction, brainstorm-features, problem-solving, sequential-thinking.'
   },
   {
     id: 'bakit_rules_workflows',
@@ -4013,7 +3829,7 @@ const BAKIT_COMPONENTS = [
       // The project config is filled in per project: never overwrite it, never delete it.
       { name: '.agents/config', source: 'config', pattern: '.agents/config/', preserveExisting: true, keepOnRemove: true }
     ],
-    description: 'Always-on BA rules (6-step PO workflow, mobile reskin documentation, Vietnamese deliverables, naming, device safety, Figma routing, markdown formatting), slash workflows (/ba-checklist, /ba-figma, /ba-spec, /ba-reskin, /ba-review, /ba-export, /ba-competitor), and project config (.agents/config/ba-project-config.md).'
+    description: 'Always-on BA rules (6-step PO workflow, mobile reskin documentation, Vietnamese deliverables, naming, device safety, Figma routing, markdown formatting), slash workflows (/ba-checklist, /ba-figma, /ba-spec, /ba-reskin, /ba-review, /ba-export, /ba-export-html, /ba-competitor), and project config (.agents/config/ba-project-config.md).'
   },
   {
     id: 'bakit_agents_md',
@@ -4104,83 +3920,26 @@ function getToolkitTogglePlan(statuses: AgentToolkitComponentStatus[] | null) {
   };
 }
 
-function updateAgentToolkitToggleButton(
-  statuses: AgentToolkitComponentStatus[] | null,
-  { loading = false, busyLabel = null }: { loading?: boolean; busyLabel?: string | null } = {},
-) {
-  const btn = dom.btnAgentToolkitApplyAll;
-  if (!btn) return;
-  const labelEl = btn.querySelector('.dash-toolkit-toggle-label');
-
-  if (loading || !statuses) {
-    btn.classList.remove('is-active');
-    btn.setAttribute('aria-checked', 'false');
-    btn.disabled = true;
-    if (labelEl) labelEl.textContent = busyLabel || 'Apply all';
-    btn.title = 'Apply all core toolkit components (optional MCPs like Mobilerun stay opt-in)';
-    return;
-  }
-
+function updateToolkitControls(statuses: AgentToolkitComponentStatus[] | null, busyLabel?: string) {
   const plan = getToolkitTogglePlan(statuses);
-  const isActive = plan.mode === 'remove';
-  btn.classList.toggle('is-active', isActive);
-  btn.setAttribute('aria-checked', String(isActive));
-  btn.disabled = activeToolkitMutations > 0 || plan.targetIds.length === 0;
-  if (labelEl) labelEl.textContent = busyLabel || 'Apply all';
-  btn.title = isActive
-    ? 'Remove active workspace toolkit components'
-    : 'Apply all core toolkit components (optional MCPs like Mobilerun stay opt-in)';
-}
+  const active = statuses?.filter(status => status.exists).length ?? 0;
+  const total = TOOLKIT_COMPONENTS.length;
+  const harness = BAKIT_COMPONENTS.some(component =>
+    component.kind !== 'mcp' && statuses?.some(status => status.id === component.id && status.exists)
+  );
+  const status = !statuses ? busyLabel || 'Idle'
+    : active === total ? 'All active'
+    : harness ? 'Harness active'
+    : active ? 'Partial' : 'Idle';
 
-function updateDashboardToolkitBadges(statuses: AgentToolkitComponentStatus[] | null, loading = false) {
-  updateAgentToolkitToggleButton(statuses, { loading });
-
-  if (loading) {
-    if (dom.dashToolkitStatusPill) {
-      dom.dashToolkitStatusPill.textContent = 'Checking...';
-      dom.dashToolkitStatusPill.className = 'dash-status-pill';
-    }
-    if (dom.dashToolkitCountBadge) {
-      dom.dashToolkitCountBadge.style.display = 'none';
-    }
-    return;
-  }
-
-  if (!statuses) {
-    if (dom.dashToolkitStatusPill) {
-      dom.dashToolkitStatusPill.textContent = 'Idle';
-      dom.dashToolkitStatusPill.className = 'dash-status-pill';
-    }
-    if (dom.dashToolkitCountBadge) {
-      dom.dashToolkitCountBadge.style.display = 'none';
-    }
-    return;
-  }
-
-  const totalCount = TOOLKIT_COMPONENTS.length;
-  const activeCount = statuses.filter(s => s.exists).length;
-  const bakitActive = BAKIT_COMPONENTS.some(b => b.kind !== 'mcp' && statuses.some(s => s.id === b.id && s.exists));
-
-  if (dom.dashToolkitStatusPill) {
-    if (activeCount === totalCount && totalCount > 0) {
-      dom.dashToolkitStatusPill.textContent = 'All Active';
-      dom.dashToolkitStatusPill.className = 'dash-status-pill connected';
-    } else if (bakitActive) {
-      dom.dashToolkitStatusPill.textContent = 'Harness Active';
-      dom.dashToolkitStatusPill.className = 'dash-status-pill connected';
-    } else if (activeCount > 0) {
-      dom.dashToolkitStatusPill.textContent = 'Partial';
-      dom.dashToolkitStatusPill.className = 'dash-status-pill partial';
-    } else {
-      dom.dashToolkitStatusPill.textContent = 'Idle';
-      dom.dashToolkitStatusPill.className = 'dash-status-pill';
-    }
-  }
-
-  if (dom.dashToolkitCountBadge) {
-    dom.dashToolkitCountBadge.textContent = `${activeCount}/${totalCount} Active`;
-    dom.dashToolkitCountBadge.style.display = 'inline-flex';
-  }
+  renderToolkit({
+    status,
+    variant: harness || active === total ? 'success' : active ? 'warning' : 'neutral',
+    count: statuses ? `${active}/${total} active` : null,
+    enabled: plan.mode === 'remove',
+    disabled: activeToolkitMutations > 0 || !plan.targetIds.length,
+    label: statuses && busyLabel ? busyLabel : 'Apply all',
+  });
 }
 
 async function setToolkitComponentEnabled(
@@ -4327,7 +4086,7 @@ async function refreshAgentToolkitStatus({ force = false } = {}) {
   if (!projectPath) {
     lastAgentToolkitProjectPath = null;
     lastAgentToolkitStatuses = null;
-    updateDashboardToolkitBadges(null);
+    updateToolkitControls(null);
     listContainer.innerHTML = `<div class="symlink-empty-state">No active project path found.</div>`;
     return;
   }
@@ -4339,7 +4098,7 @@ async function refreshAgentToolkitStatus({ force = false } = {}) {
   const savedScrollTop = listContainer.scrollTop;
 
   if (switchedProject || !listContainer.innerHTML || listContainer.innerHTML.includes('No active project')) {
-    updateDashboardToolkitBadges(null, true);
+    updateToolkitControls(null, 'Checking…');
     listContainer.innerHTML = `<div style="display:flex; justify-content:center; padding:16px; align-items:center; gap:8px;"><span class="spinner"></span> Checking status...</div>`;
   }
 
@@ -4444,7 +4203,7 @@ async function refreshAgentToolkitStatus({ force = false } = {}) {
     if (activeToolkitMutations > 0 && !force) return;
 
     lastAgentToolkitStatuses = statuses;
-    updateDashboardToolkitBadges(statuses);
+    updateToolkitControls(statuses);
 
     const getStatus = (id: string): any => statuses.find(s => s.id === id) || { exists: false, sourceExists: false };
 
@@ -4529,7 +4288,7 @@ async function refreshAgentToolkitStatus({ force = false } = {}) {
         if (!comp) return;
         target.disabled = true;
         activeToolkitMutations++;
-        updateAgentToolkitToggleButton(lastAgentToolkitStatuses);
+        updateToolkitControls(lastAgentToolkitStatuses);
 
         const srcBase = srcBaseFor(comp);
 
@@ -4551,95 +4310,90 @@ async function refreshAgentToolkitStatus({ force = false } = {}) {
   } catch (err: any) {
     if (refreshSeq !== agentToolkitRefreshSeq) return;
     lastAgentToolkitStatuses = null;
-    updateDashboardToolkitBadges(null);
+    updateToolkitControls(null);
     listContainer.innerHTML = `<div style="color:var(--danger-default); padding:16px;">Failed to load status: ${err.message}</div>`;
   }
 }
 
-if (dom.btnAgentToolkitApplyAll) {
-  dom.btnAgentToolkitApplyAll.addEventListener('click', async (e: Event) => {
-    e.stopPropagation();
-    if (activeToolkitMutations > 0) return;
+async function toggleToolkitComponents() {
+  if (activeToolkitMutations > 0) return;
 
-    const activeProject = getActiveProject();
-    const projectPath = activeProject ? activeProject.path : state.activeProjectPath;
-    if (!projectPath) {
-      showToast('Select a project first', 'info');
-      return;
-    }
+  const activeProject = getActiveProject();
+  const projectPath = activeProject ? activeProject.path : state.activeProjectPath;
+  if (!projectPath) {
+    showToast('Select a project first', 'info');
+    return;
+  }
 
-    if (!lastAgentToolkitStatuses || lastAgentToolkitProjectPath !== projectPath) {
-      await refreshAgentToolkitStatus({ force: true });
-    }
+  if (!lastAgentToolkitStatuses || lastAgentToolkitProjectPath !== projectPath) {
+    await refreshAgentToolkitStatus({ force: true });
+  }
 
-    const plan = getToolkitTogglePlan(lastAgentToolkitStatuses);
-    if (plan.targetIds.length === 0) {
-      showToast('No toolkit components available to update.', 'info');
-      return;
-    }
+  const plan = getToolkitTogglePlan(lastAgentToolkitStatuses);
+  if (plan.targetIds.length === 0) {
+    showToast('No toolkit components available to update.', 'info');
+    return;
+  }
 
-    const shouldEnable = plan.mode === 'apply';
-    const listContainer = dom.agentToolkitListContainer;
-    const checkboxes = listContainer
-      ? (Array.from(listContainer.querySelectorAll('.agent-toolkit-checkbox')) as HTMLInputElement[])
-      : [];
+  const shouldEnable = plan.mode === 'apply';
+  const listContainer = dom.agentToolkitListContainer;
+  const checkboxes = listContainer
+    ? (Array.from(listContainer.querySelectorAll('.agent-toolkit-checkbox')) as HTMLInputElement[])
+    : [];
 
-    activeToolkitMutations++;
-    updateAgentToolkitToggleButton(lastAgentToolkitStatuses, {
-      busyLabel: shouldEnable ? 'Applying...' : 'Removing...',
-    });
-    checkboxes.forEach((cb) => {
-      cb.disabled = true;
-    });
+  activeToolkitMutations++;
+  updateToolkitControls(lastAgentToolkitStatuses, shouldEnable ? 'Applying…' : 'Removing…');
+  checkboxes.forEach((cb) => {
+    cb.disabled = true;
+  });
 
-    let succeededCount = 0;
-    const errors: string[] = [];
+  let succeededCount = 0;
+  const errors: string[] = [];
 
-    try {
-      const srcBase = await resolveBakitSourcePath(projectPath);
-      for (const id of plan.targetIds) {
-        const comp: any = TOOLKIT_COMPONENTS.find((c) => c.id === id);
-        if (!comp) continue;
-        try {
-          await setToolkitComponentEnabled(comp, shouldEnable, {
-            projectPath,
-            srcBase,
-            silent: true,
-          });
-          succeededCount++;
-        } catch (err: any) {
-          errors.push(err?.message || String(err));
-        }
+  try {
+    const srcBase = await resolveBakitSourcePath(projectPath);
+    for (const id of plan.targetIds) {
+      const comp: any = TOOLKIT_COMPONENTS.find((c) => c.id === id);
+      if (!comp) continue;
+      try {
+        await setToolkitComponentEnabled(comp, shouldEnable, {
+          projectPath,
+          srcBase,
+          silent: true,
+        });
+        succeededCount++;
+      } catch (err: any) {
+        errors.push(err?.message || String(err));
       }
-    } finally {
-      activeToolkitMutations = Math.max(0, activeToolkitMutations - 1);
-      await refreshAgentToolkitStatus({ force: true });
     }
+  } finally {
+    activeToolkitMutations = Math.max(0, activeToolkitMutations - 1);
+    await refreshAgentToolkitStatus({ force: true });
+  }
 
-    if (errors.length === 0) {
-      if (shouldEnable) {
-        showToast(
-          `Applied ${succeededCount} toolkit component${succeededCount === 1 ? '' : 's'}.`,
-          'success',
-        );
-      } else {
-        showToast(
-          `Removed ${succeededCount} toolkit component${succeededCount === 1 ? '' : 's'}${plan.hasGlobalOnlyFigma ? ' (global Figma MCP unchanged)' : ''}.`,
-          'success',
-        );
-      }
-    } else if (succeededCount > 0) {
+  if (errors.length === 0) {
+    if (shouldEnable) {
       showToast(
-        `${shouldEnable ? 'Applied' : 'Removed'} ${succeededCount}/${plan.targetIds.length} toolkit components (${errors.length} failed: ${errors[0]}).`,
-        'error',
+        `Applied ${succeededCount} toolkit component${succeededCount === 1 ? '' : 's'}.`,
+        'success',
       );
     } else {
       showToast(
-        `Failed to ${shouldEnable ? 'apply' : 'remove'} toolkit: ${errors[0]}`,
-        'error',
+        `Removed ${succeededCount} toolkit component${succeededCount === 1 ? '' : 's'}${plan.hasGlobalOnlyFigma ? ' (global Figma MCP unchanged)' : ''}.`,
+        'success',
       );
     }
-  });
+  } else if (succeededCount > 0) {
+    showToast(
+      `${shouldEnable ? 'Applied' : 'Removed'} ${succeededCount}/${plan.targetIds.length} toolkit components (${errors.length} failed: ${errors[0]}).`,
+      'error',
+    );
+  } else {
+    showToast(
+      `Failed to ${shouldEnable ? 'apply' : 'remove'} toolkit: ${errors[0]}`,
+      'error',
+    );
+  }
 }
 
 if (dom.btnAgentToolkit) {

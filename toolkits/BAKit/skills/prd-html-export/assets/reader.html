@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>$title</title>
+<script>
+// Set the palette before first paint, even when opening the file offline.
+const root = document.documentElement;
+const themeKey = 'prd-reader-theme';
+let theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+try {
+  const saved = localStorage.getItem(themeKey);
+  if (saved === 'dark' || saved === 'light') theme = saved;
+} catch { /* Some browsers disable storage for local files. */ }
+root.dataset.theme = theme;
+</script>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light; --bar: 3.75rem; --rail: clamp(20rem, 25vw, 25rem);
+  --page: #fff; --panel: #f8fafb; --card: #fff; --ink: #182f39; --muted: #536973;
+  --line: #dae3e6; --accent: #006f69; --hover: #edf2f3; --badge: #e4edef;
+  --selected: #def2ef; --highlight: #fff3c9; --warning: #9f4317; --warning-bg: #fff5e8;
+}
+@media screen {
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #10181e; --panel: #152129; --card: #1c2b35; --ink: #edf4f6; --muted: #b1c4ce;
+    --line: #344954; --accent: #78e1d4; --hover: #253944; --badge: #29404b;
+    --selected: #163f40; --highlight: #56451c; --warning: #ffca9a; --warning-bg: #402b1c;
+  }
+}
+body { margin: 0; color: var(--ink); background: var(--page); font: 16px/1.65 system-ui, sans-serif; overflow-wrap: anywhere }
+a { color: var(--accent); text-underline-offset: .18em }
+button, input { font: inherit; color: inherit }
+button { cursor: pointer; background: var(--card); border: 1px solid var(--line); border-radius: .5rem; padding: .45rem .75rem }
+button:hover { background: var(--hover) }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px }
+body > header { height: var(--bar); display: flex; align-items: center; gap: .75rem; padding: 0 clamp(1rem, 3vw, 3rem);
+  background: var(--page); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; font-size: .9rem }
+header > strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: auto }
+header svg { flex: none; color: var(--accent) }
+header button { display: flex; align-items: center; gap: .55rem; flex: none; font-size: .85rem; font-weight: 600 }
+[data-theme="dark"] .moon, [data-theme="light"] .sun { display: none }
+main { margin-right: var(--rail); padding: clamp(1rem, 3vw, 3rem); padding-bottom: 20vh }
+body.closed main { margin-right: 0 }
+main > article { max-width: 90rem; margin: 0 auto }
+article [id] { scroll-margin-top: calc(var(--bar) + 1.25rem) }
+article :target, article tr:has(:target) { background: var(--highlight) }
+article :is(h1,h2,h3,h4,h5,h6) { line-height: 1.3; letter-spacing: -.02em; margin: 1.75em 0 .65em }
+article > :first-child { margin-top: 0 }
+h1 { font-size: clamp(1.65rem, 3vw, 2.4rem) }
+h2 { font-size: 1.55rem; border-top: 1px solid var(--line); padding-top: 1.25em }
+h3 { font-size: 1.25rem }
+p, li { max-width: 85ch }
+p:has(img) { max-width: none }
+blockquote { border-left: 3px solid var(--accent); margin: 1em 0; padding-left: 1rem; color: var(--muted) }
+pre, code { background: var(--hover); border-radius: .3rem; font-size: .92em }
+pre { padding: 1em; overflow: auto }
+code { padding: .12em .25em }
+.table-wrap { margin: 1.25rem 0; overflow-x: auto; border: 1px solid var(--line); border-radius: .7rem }
+table { width: 100%; border-collapse: collapse; font-size: .95rem; line-height: 1.55; overflow-wrap: normal }
+th, td { padding: .78rem 1rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line) }
+th { background: var(--panel); font-weight: 600 }
+tbody tr:last-child td { border: none }
+td code { white-space: nowrap }
+td.illustrated, th.illustrated { min-width: min(22rem, 78vw) }
+img { max-width: 100%; height: auto; vertical-align: middle }
+img.component { max-height: 6rem; max-width: min(15rem, 65vw); margin: .25rem 0 }
+img.portrait, img.landscape { display: block; margin: 1rem auto; border-radius: .5rem; box-shadow: 0 0 0 1px var(--line) }
+img[src^="data:image/svg+xml"] { background: white }
+img.portrait { width: min(100%, 26rem) }
+img.landscape { max-width: 100% }
+.screens { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1.6rem; margin: 1.5rem 0 }
+figure { margin: 0; min-width: 0; text-align: center; break-inside: avoid }
+figure.wide { grid-column: 1 / -1 }
+figure img { margin-top: 0 !important }
+figcaption { font-size: .92rem; color: var(--muted) }
+.missing { color: var(--warning); padding: .4rem; background: var(--warning-bg) }
+body > aside { position: fixed; inset: var(--bar) 0 0 auto; width: var(--rail); background: var(--panel); border-left: 1px solid var(--line);
+  display: grid; grid-template-rows: auto minmax(0, 3fr) minmax(0, 2fr); padding: 1.25rem 1rem; gap: 1rem; font-size: .9rem }
+.closed > aside, [hidden] { display: none !important }
+aside input { width: 100%; background: var(--card); padding: .58rem .8rem; border-radius: .5rem; border: 1px solid var(--line) }
+aside input::placeholder { color: var(--muted) }
+aside section { min-height: 0; display: flex; flex-direction: column }
+aside section + section { padding-top: 1rem; border-top: 1px solid var(--line) }
+aside h2 { font-size: .98rem; display: flex; justify-content: space-between; margin: 0 0 .65rem; padding: 0 .35rem; border: 0 }
+aside output { background: var(--badge); color: var(--muted); border-radius: .45rem; padding: 0 .5rem; font-size: .8rem }
+aside nav { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin }
+aside a { display: block; color: var(--ink); text-decoration: none; line-height: 1.45; border-radius: .45rem; padding: .5rem .65rem }
+aside a:hover { background: var(--hover) }
+.bookmarks a:is(.level-1,.level-2) { font-weight: 600 }
+.bookmarks a.level-3 { padding-left: 1.55rem }
+.bookmarks a:is(.level-4,.level-5,.level-6) { padding-left: 2.4rem }
+.bookmarks a[aria-current] { background: var(--selected); color: var(--accent); box-shadow: inset 3px 0 var(--accent) }
+.constraints a { background: var(--card); border: 1px solid var(--line); margin-bottom: .55rem; padding: .75rem }
+.constraints a:hover { border-color: var(--accent) }
+aside nav:not(:has(a:not([hidden])))::after { content: "No matches"; color: var(--muted); padding: .5rem }
+aside .constraints:empty::after { content: "No constraints found in this document." }
+body > aside:has(.constraints:empty) { grid-template-rows: auto auto minmax(0,1fr) }
+@media (max-width: 56rem) {
+  main { margin: 0 }
+  body > aside { width: min(100%, 24rem); box-shadow: -8px 0 32px #142b361a }
+  header button { padding: .4rem .6rem }
+  th, td { padding: .55rem }
+}
+@media (max-width: 32rem) {
+  body > header { gap: .5rem }
+  .theme-toggle span { display: none }
+}
+@media print {
+  body > header, body > aside { display: none }
+  main { margin: 0; padding: 0 }
+  .screens { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  img { max-height: 90vh; object-fit: contain }
+  .table-wrap, pre { overflow: visible }
+  th, td { min-width: 0 !important; overflow-wrap: anywhere }
+}
+</style>
+</head>
+<body>
+<header>
+  <svg aria-hidden="true" width="23" height="26" viewBox="0 0 24 26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+    <path d="M4 2h11l5 5v17H4zM14 2v6h6M8 13h8M8 17h6"/>
+  </svg>
+  <strong>$title</strong>
+  <button type="button" class="theme-toggle" aria-label="Switch to dark mode">
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path class="moon" d="M21 13A9 9 0 0 1 11 3 9 9 0 1 0 21 13Z"/>
+      <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+    </svg>
+    <span>Dark mode</span>
+  </button>
+  <button type="button" aria-controls="reader-sidebar" aria-expanded="true">
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" stroke="currentColor" fill="none" stroke-width="1.6">
+      <rect x="1" y="2" width="18" height="16" rx="2"/><path d="M12 2v16"/>
+    </svg>
+    Sidebar
+  </button>
+</header>
+<main><article>$content</article></main>
+<aside id="reader-sidebar" aria-label="Document navigation">
+  <input type="search" placeholder="Find a section or constraint" aria-label="Find a section or constraint">
+  <section>
+    <h2>Constraints <output>$rules</output></h2>
+    <nav class="constraints" aria-label="Constraints">$constraints</nav>
+  </section>
+  <section>
+    <h2>Bookmarks <output>$sections</output></h2>
+    <nav class="bookmarks" aria-label="Bookmarks">$bookmarks</nav>
+  </section>
+</aside>
+<script>
+const themeButton = document.querySelector('body > header .theme-toggle');
+function updateThemeButton() {
+  const action = root.dataset.theme === 'dark' ? 'Light mode' : 'Dark mode';
+  themeButton.querySelector('span').textContent = action;
+  themeButton.title = 'Switch to ' + action.toLowerCase();
+  themeButton.setAttribute('aria-label', themeButton.title);
+}
+updateThemeButton();
+themeButton.onclick = () => {
+  root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  updateThemeButton();
+  try { localStorage.setItem(themeKey, root.dataset.theme); } catch { /* Session only. */ }
+};
+const sidebar = document.querySelector('body > aside');
+const toggle = document.querySelector('body > header [aria-controls="reader-sidebar"]');
+const search = sidebar.querySelector('input');
+const narrow = matchMedia('(max-width: 56rem)');
+const toc = sidebar.querySelector('.bookmarks');
+const links = [...toc.querySelectorAll('a')];
+const headings = links.map(link => document.getElementById(link.getAttribute('href').slice(1)));
+let current;
+function trackSection() {
+  const atEnd = window.scrollY > 0 && innerHeight + scrollY >= document.documentElement.scrollHeight - 2;
+  const index = atEnd ? headings.length - 1 : headings.findLastIndex(h => h.getBoundingClientRect().top <= toggle.parentElement.offsetHeight + 40);
+  const next = links[Math.max(0, index)];
+  if (!next || current === next) return;
+  current?.removeAttribute('aria-current');
+  current = next;
+  current.setAttribute('aria-current', 'location');
+  if (!search.value && !toc.matches(':hover, :focus-within')) {
+    const top = current.getBoundingClientRect().top - toc.getBoundingClientRect().top;
+    if (top < 0 || top + current.offsetHeight > toc.clientHeight) toc.scrollTop += top - toc.clientHeight / 3;
+  }
+}
+function setOpen(open) {
+  document.body.classList.toggle('closed', !open);
+  toggle.setAttribute('aria-expanded', String(open));
+  document.querySelector('main').inert = narrow.matches && open;
+  if (open) {
+    current = null;
+    toc.querySelector('[aria-current]')?.removeAttribute('aria-current');
+    trackSection();
+  }
+}
+toggle.onclick = () => setOpen(document.body.classList.contains('closed'));
+narrow.onchange = () => setOpen(!narrow.matches);
+setOpen(!narrow.matches);
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !search.value) {
+    setOpen(false);
+    toggle.focus();
+  }
+});
+sidebar.addEventListener('click', event => {
+  if (narrow.matches && event.target.closest('a')) setOpen(false);
+});
+search.oninput = () => {
+  const term = search.value.trim().toLowerCase();
+  for (const nav of sidebar.querySelectorAll('nav')) {
+    let count = 0;
+    for (const link of nav.children) {
+      link.hidden = !link.textContent.toLowerCase().includes(term);
+      if (!link.hidden) count++;
+    }
+    nav.parentElement.querySelector('output').value = count;
+  }
+};
+window.addEventListener('scroll', trackSection, {passive: true});
+window.addEventListener('load', trackSection);
+</script>
+</body>
+</html>

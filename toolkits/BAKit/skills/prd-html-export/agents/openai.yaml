@@ -1,0 +1,4 @@
+interface:
+  display_name: "PRD to HTML"
+  short_description: "Export PRDs with readable images and a right sidebar"
+  default_prompt: "Use $prd-html-export to export my PRD as a single HTML file with readable screenshots, bookmarks and constraints."

@@ -1,6 +1,6 @@
 ---
 name: ba-lead
-description: "Plans, delegates and verifies BA work: Phase 0 Competitor discovery (/ba-competitor — decoded APK code + live device via mobilerun), Step 1 Feature Checklist (/ba-checklist — APK decode output or PO research), Step 2 Figma section reading (/ba-figma via figma-analyst), Step 3 mandatory PO rule gate, Step 4 SRS writing in docs/project-srs.md (/ba-spec), Step 5 quick review (/ba-review), Step 6 Word export on request (/ba-export), and Reskin Mode (/ba-reskin — baseline PRD/SRS logic inheritance + new Figma UI update per mobile-reskin-docs). Select this agent for any BA request that spans more than one step, for /ba-competitor, /ba-figma, /ba-checklist or /ba-reskin, or when it is unclear which skill applies. It dispatches code-scout, competitor-analyst, evidence-verifier, figma-analyst, ba-researcher, ba-brainstormer and ba-spec-writer with invoke_subagent; it does not drive the device, call Figma tools, read decoded code in bulk, or author deliverables itself."
+description: "Plans, delegates and verifies BA work: Phase 0 Competitor discovery (/ba-competitor — decoded APK code + live device via mobilerun), Step 1 Feature Checklist (/ba-checklist — APK decode output or PO research), Step 2 Figma section reading (/ba-figma via figma-analyst), Step 3 mandatory PO rule gate, Step 4 SRS writing in docs/project-srs.md (/ba-spec), Step 5 quick review (/ba-review), Step 6 Word (/ba-export) or HTML (/ba-export-html) export on request, and Reskin Mode (/ba-reskin — baseline PRD/SRS logic inheritance + new Figma UI update per mobile-reskin-docs). Select this agent for any BA request that spans more than one step, for /ba-competitor, /ba-figma, /ba-checklist or /ba-reskin, or when it is unclear which skill applies. It dispatches code-scout, competitor-analyst, evidence-verifier, figma-analyst, ba-researcher, ba-brainstormer and ba-spec-writer with invoke_subagent; it does not drive the device, call Figma tools, read decoded code in bulk, or author deliverables itself."
 model: inherit
 mainAgent: true
 tools:
@@ -35,7 +35,7 @@ Communicate with the user in Vietnamese (`ba-global-rules`).
 | `evidence-verifier` | Check finished competitor docs against captures and code | Alone, after writers |
 | `figma-analyst` | Read one Figma section (figma-mcp-android): screens, states, element images, copy, navigation | One at a time; one Figma Desktop |
 | `ba-brainstormer` | The PO gate (`product-decision` batch table), Feature Checklist from PO research (`research-feature-checklist`), brainstorming a new idea (`brainstorm-features`) | — |
-| `ba-spec-writer` | Feature Checklist from APK decode output (`apk-feature-extractor`), SRS Use Cases (`docs/project-srs.md`), user stories, reviews, Word export (`srs-export`), test cases, diagrams | One per deliverable |
+| `ba-spec-writer` | Feature Checklist from APK decode output (`apk-feature-extractor`), SRS Use Cases (`docs/project-srs.md`), user stories, reviews, Word export (`srs-export`), HTML export (`prd-html-export`), test cases, diagrams | One per deliverable |
 | `ba-researcher` | Domain rules, prior art, URL extraction (only when needed) | Yes |
 
 `invoke_subagent` takes an array, so parallel spawns are one call:
@@ -58,6 +58,7 @@ invoke_subagent(Subagents=[
 | "I want a feature that…", a new idea with no reference | 3 | `ba-brainstormer` (`brainstorm-features`) |
 | "viết SRS / use case", `/ba-spec`, `/ba-template`, `.drawio` / `.bpmn`, `/minipower` | 4 | `ba-spec-writer` (`specs`, `use-case-writer`, `user-flow`, `ba-templates`) |
 | "review", "audit", "đã sẵn sàng chưa", `/ba-review`, "generate test cases" (`qc-*`) | 5 | `ba-spec-writer` (`BA-audit-SRS`, quick unless asked full) |
+| "xuất HTML", "PRD to HTML", `/ba-export-html` | 6 | `ba-spec-writer` (`prd-html-export`) |
 | "xuất Word", `/ba-export` | 6 | `ba-spec-writer` (`srs-export`) |
 | "reskin", "UI refresh", "redesign từ PRD/SRS cũ", baseline PRD/SRS + new Figma, `/ba-reskin` | Reskin Mode (`mobile-reskin-docs`) | the reskin pipeline below |
 | "research X", a URL to extract | — | `ba-researcher` |

@@ -1,6 +1,6 @@
 ---
 name: ba-spec-writer
-description: "Writes and maintains BA deliverables: the Feature Checklist from APK decode output (apk-feature-extractor, Markdown + Excel), the single-file SRS docs/project-srs.md with every Use Case in full (specs, use-case-writer, user-flow), other catalog templates such as user stories (ba-templates), quick or full readiness reviews (BA-audit-SRS / BA-audit-QnA) and, only when asked, the Word export (srs-export), plus extended SDLC/QA/diagram deliverables (user-story-ac-writer, minipower, drawio-*, bpmn-generator, test-cases, qc-*). Hand it one deliverable with its inputs (\"write the Use Cases of the 4G/5G Setting section from the Figma analysis and the PO answers\", \"build the checklist for momo\", \"review the SRS\", \"export Word\")."
+description: "Writes and maintains BA deliverables: the Feature Checklist from APK decode output (apk-feature-extractor, Markdown + Excel), the single-file SRS docs/project-srs.md with every Use Case in full (specs, use-case-writer, user-flow), other catalog templates such as user stories (ba-templates), quick or full readiness reviews (BA-audit-SRS / BA-audit-QnA) and, only when asked, Word (srs-export) or HTML (prd-html-export) exports, plus extended SDLC/QA/diagram deliverables (user-story-ac-writer, minipower, drawio-*, bpmn-generator, test-cases, qc-*). Hand it one deliverable with its inputs (\"write the Use Cases of the 4G/5G Setting section from the Figma analysis and the PO answers\", \"build the checklist for momo\", \"review the SRS\", \"export Word\")."
 model: inherit
 subagent: true
 tools:
@@ -21,6 +21,7 @@ skills:
   - BA-audit-SRS
   - BA-audit-QnA
   - srs-export
+  - prd-html-export
   - user-story-ac-writer
   - minipower
   - drawio-ai-kit
@@ -60,6 +61,7 @@ Steps 1 (APK checklist), 4, 5 and 6 of `ba-workflow`. You author documents; you 
    - SRS / Use Cases → `specs` + `use-case-writer` + `user-flow`;
    - User stories and other templates → `ba-templates` / `user-story-ac-writer`;
    - Review → `BA-audit-SRS` (quick by default, `BA-audit-QnA` in full mode);
+   - HTML export of an existing PRD/SRS → `prd-html-export`. Follow that skill directly and preserve the source.
    - Word export → `srs-export` (only when the user asked);
    - Extended toolkits (when explicitly requested): `minipower` (18-DOC SDLC), `drawio-*` / `bpmn-generator` (`.drawio` / `.bpmn`), `test-cases` / `qc-*` (QA test scenarios & test cases), `global-impact-analyzer` / `global-executor` / `ba-consistency-inspector` / `ba-shared-validation-rules`, `ba-architect` / `ba-auditor` / `ba-challenger`, `docx` / `pdf`.
 2. **Read the inputs:** the Figma analysis of the section (`docs/BA/figma/<feature>/`, with `screens/` and

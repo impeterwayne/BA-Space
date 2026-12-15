@@ -19,6 +19,7 @@ and **no Use Case is written before the PO has answered the questions for its Fi
 | 4. SRS writing | `ba-spec-writer` | `specs`, `use-case-writer`, `user-flow`, `mermaidjs-v11`, `ba-templates` | `/ba-spec` |
 | 5. Review | `ba-spec-writer` | `BA-audit-SRS` (quick by default), `BA-audit-QnA` (full mode only) | `/ba-review` |
 | 6. Word export (on request) | `ba-spec-writer` | `srs-export` | `/ba-export` |
+| 6. HTML export (on request) | `ba-spec-writer` | `prd-html-export` | `/ba-export-html` |
 | Research (any time, conditional) | `ba-researcher` | `problem-solving`, `sequential-thinking`, `document-extraction` | — |
 | Reskin Mode (conditional) | `ba-lead` → `figma-analyst`, `ba-spec-writer`, selective `ba-brainstormer` / `code-scout` | `mobile-reskin-docs` rule, `figma-ba-analysis`, `specs`, `product-decision`, `BA-audit-SRS`, `docx` | `/ba-reskin` |
 
@@ -74,10 +75,12 @@ One living file, `docs/project-srs.md`, overwritten on every update (no change l
 `/ba-review` → quick audit in chat (verdict + findings table). Full scored audit with report file and question
 backlog only when the user asks.
 
-### 6. Word export — only on request
+### 6. Word or HTML export — only on request
 
 `/ba-export` → `docs/project-srs.docx` (Mulish 12pt, native headings, fixed column widths, images and diagrams
 embedded). Never exported automatically.
+
+`/ba-export-html` → `prd-html-export` converts a Markdown or Word PRD/SRS to an offline HTML reader with inline screenshots and a searchable right sidebar.
 
 ## Source of truth
 

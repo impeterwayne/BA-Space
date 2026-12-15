@@ -18,7 +18,7 @@ The full playbook is `.agents/agents/ba-lead.md`; competitor discovery is `.agen
 | `evidence-verifier` | Check finished competitor docs against captures and code | Alone |
 | `figma-analyst` | Read one Figma section into `docs/BA/figma/<feature>/` (`screens/` + `elements/`, via figma-mcp-android) | Never: one Figma Desktop |
 | `ba-brainstormer` | Mandatory PO gate (`product-decision` batch table in chat before any Use Case), Feature Checklist from PO research (`research-feature-checklist`), or options for a new idea (`brainstorm-features`) | — |
-| `ba-spec-writer` | Feature Checklist from APK decode output (`apk-feature-extractor`, `.md` + `.xlsx`), single-file SRS `docs/project-srs.md` (`specs`, `use-case-writer`, `user-flow`), quick/full reviews (`BA-audit-SRS`), on-request Word export (`srs-export`) | One per deliverable |
+| `ba-spec-writer` | Feature Checklist from APK decode output (`apk-feature-extractor`, `.md` + `.xlsx`), single-file SRS `docs/project-srs.md` (`specs`, `use-case-writer`, `user-flow`), quick/full reviews (`BA-audit-SRS`), on-request Word (`srs-export`) and HTML (`prd-html-export`) exports | One per deliverable |
 | `ba-researcher` | Domain rules, regulations, prior art, URL extraction | Yes |
 
 `Subagents` is an array, so N parallel spawns are one call:
@@ -64,4 +64,4 @@ A subagent's report is a claim, not evidence. Read the files it wrote with `view
 
 ---
 
-The rest of BAKit lives under `.agents/`: `rules/` (always-on, including `mobile-reskin-docs`), `workflows/` (`/ba-checklist`, `/ba-figma`, `/ba-spec`, `/ba-reskin`, `/ba-review`, `/ba-export`, `/ba-competitor`), `skills/` (`apk-feature-extractor`, `figma-ba-analysis`, `product-decision`, `specs`, `use-case-writer`, `user-flow`, `srs-export`, `competitor-app-analysis`, …), `agents/` (the roster above), and `config/ba-project-config.md`.
+The rest of BAKit lives under `.agents/`: `rules/` (always-on, including `mobile-reskin-docs`), `workflows/` (`/ba-checklist`, `/ba-figma`, `/ba-spec`, `/ba-reskin`, `/ba-review`, `/ba-export`, `/ba-export-html`, `/ba-competitor`), `skills/` (`apk-feature-extractor`, `figma-ba-analysis`, `product-decision`, `specs`, `use-case-writer`, `user-flow`, `srs-export`, `prd-html-export`, `competitor-app-analysis`, …), `agents/` (the roster above), and `config/ba-project-config.md`.
