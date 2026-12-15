@@ -27,6 +27,21 @@
 
 ## Getting Started
 
+### Install or Update BA Space
+
+Download the [latest release](https://github.com/impeterwayne/BA-Space/releases/latest) and choose the file for your system under **Assets**.
+
+| System | File |
+| --- | --- |
+| Windows x64 | `*-win-x64-setup.exe` |
+| macOS on Apple Silicon | `*-mac-arm64.dmg` |
+| macOS on Intel | `*-mac-x64.dmg` |
+| Linux x64 | `.AppImage`, `.deb`, or `.rpm` |
+
+> **Upgrading from v2.1.0 or earlier?** The repository moved to `impeterwayne/BA-Space`. Older builds may show a new version but fail to download it. Install [v2.1.1](https://github.com/impeterwayne/BA-Space/releases/tag/v2.1.1) or a later version manually from GitHub to restore in-app downloads.
+
+BA Space checks for updates on startup by default. To check manually, open **Settings → App Updates** and select **Check for Updates**. If an update is available, choose **View Update**, review the selected package, then select **Download Update**.
+
 ### Prerequisites
 - **Supported Operating Systems**:
   - **Windows**: Windows 10 / 11 (x64)
@@ -37,12 +52,12 @@
 - **ADB & Scrcpy**: Required for device mirroring and UI capture features (`scrcpy` and `adb` available on system PATH or standard SDK / Homebrew install paths)
 - **Optional Tools**: Android Studio, Antigravity CLI / IDE, VS Code, Figma Desktop, Obsidian, Claude Desktop (all detected automatically across Windows, macOS, and Linux)
 
-### Installation & Run
+### Run from Source
 
 ```bash
 # Clone the repository
-git clone https://github.com/impeterwayne/BAS_Business_Analysis_Space.git
-cd BAS_Business_Analysis_Space
+git clone https://github.com/impeterwayne/BA-Space.git
+cd BA-Space
 
 # Install dependencies
 npm install
@@ -112,5 +127,5 @@ Outputs `.AppImage`, `.deb`, and `.rpm` packages in `src-tauri/target/release/bu
 > chmod +x BA-Space-*-linux-x86_64.AppImage
 > ```
 
-Cross-platform releases for Windows, macOS (arm64 & x64), and Linux are built automatically by `.github/workflows/release.yml` when pushing a `v*` tag.
+Pushing a `v*` tag runs the [release workflow](.github/workflows/release.yml). It builds the installers and uploads them to a draft GitHub release. Verify the assets and publish the draft so the updater can find the release.
 

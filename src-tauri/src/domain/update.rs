@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::sync::LazyLock;
 
 pub const DEFAULT_GITHUB_OWNER: &str = "impeterwayne";
-pub const DEFAULT_GITHUB_REPO: &str = "BAS_Business_Analysis_Space";
+pub const DEFAULT_GITHUB_REPO: &str = "BA-Space";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -702,12 +702,12 @@ mod tests {
             extract_tag_from_release_url("https://github.com/org/repo/releases/tag/v2.0.0%2B1?foo=bar"),
             "v2.0.0+1"
         );
-        let html = r#"<ul><li><a href="/impeterwayne/BAS_Business_Analysis_Space/releases/download/v1.8.2/BA-Space-1.8.2-linux-x86_64.AppImage">App</a><span>380 MB</span></li></ul>"#;
-        let assets = parse_expanded_assets_html(html, "impeterwayne", "BAS_Business_Analysis_Space", "v1.8.2");
+        let html = r#"<ul><li><a href="/impeterwayne/BA-Space/releases/download/v1.8.2/BA-Space-1.8.2-linux-x86_64.AppImage">App</a><span>380 MB</span></li></ul>"#;
+        let assets = parse_expanded_assets_html(html, DEFAULT_GITHUB_OWNER, DEFAULT_GITHUB_REPO, "v1.8.2");
         assert_eq!(assets.len(), 1);
         assert_eq!(assets[0].size, 380 * 1024 * 1024);
 
-        let atom = r#"<feed><entry><id>tag:github.com,2008:Repository/1/v1.8.0</id><updated>2026-11-22T00:20:41Z</updated><link href="https://github.com/impeterwayne/BAS_Business_Analysis_Space/releases/tag/v1.8.0"/><title>Release 1.8.0</title><content type="html">&lt;h2&gt;What&#39;s Changed&lt;/h2&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;Updater&lt;/strong&gt; (&lt;code&gt;app.ts&lt;/code&gt;) &lt;a href=&quot;https://github.com&quot;&gt;link&lt;/a&gt;&lt;/li&gt;&lt;/ul&gt;</content></entry></feed>"#;
+        let atom = r#"<feed><entry><id>tag:github.com,2008:Repository/1/v1.8.0</id><updated>2026-11-22T00:20:41Z</updated><link href="https://github.com/impeterwayne/BA-Space/releases/tag/v1.8.0"/><title>Release 1.8.0</title><content type="html">&lt;h2&gt;What&#39;s Changed&lt;/h2&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;Updater&lt;/strong&gt; (&lt;code&gt;app.ts&lt;/code&gt;) &lt;a href=&quot;https://github.com&quot;&gt;link&lt;/a&gt;&lt;/li&gt;&lt;/ul&gt;</content></entry></feed>"#;
         let entry = parse_releases_atom_entry(atom, "v1.8.0").unwrap();
         assert_eq!(entry.name, "Release 1.8.0");
         assert!(entry.body.contains("### What's Changed"));

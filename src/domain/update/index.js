@@ -1,6 +1,6 @@
 const DEFAULT_GITHUB_REPO = {
   owner: 'impeterwayne',
-  repo: 'BAS_Business_Analysis_Space',
+  repo: 'BA-Space',
 };
 
 function parseRepoFromPackageJson(pkg) {

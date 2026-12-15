@@ -119,7 +119,7 @@ test('parseGitHubRelease extracts metadata, selects recommended asset, and detec
     tag_name: 'v1.9.0',
     name: 'Release 1.9.0',
     body: '### Highlights\n- Added **auto updater**\n- See [docs](https://example.com)',
-    html_url: 'https://github.com/impeterwayne/BAS_Business_Analysis_Space/releases/tag/v1.9.0',
+    html_url: 'https://github.com/impeterwayne/BA-Space/releases/tag/v1.9.0',
     published_at: '2026-11-25T10:00:00Z',
     assets: [
       { id: 1, name: 'latest-linux.yml', size: 123, browser_download_url: 'https://github.com/x/y/releases/download/v1.9.0/latest-linux.yml' },
@@ -161,7 +161,7 @@ test('parseHumanFileSize parses Bytes, KB, MB, and GB strings', () => {
 
 test('extractTagFromReleaseUrl extracts decoded tag from GitHub release tag URLs', () => {
   assert.strictEqual(
-    extractTagFromReleaseUrl('https://github.com/impeterwayne/BAS_Business_Analysis_Space/releases/tag/v1.8.2'),
+    extractTagFromReleaseUrl('https://github.com/impeterwayne/BA-Space/releases/tag/v1.8.2'),
     'v1.8.2'
   );
   assert.strictEqual(
@@ -169,7 +169,7 @@ test('extractTagFromReleaseUrl extracts decoded tag from GitHub release tag URLs
     'v2.0.0+1'
   );
   assert.strictEqual(
-    extractTagFromReleaseUrl('https://github.com/impeterwayne/BAS_Business_Analysis_Space/releases'),
+    extractTagFromReleaseUrl('https://github.com/impeterwayne/BA-Space/releases'),
     ''
   );
 });
@@ -178,32 +178,32 @@ test('parseExpandedAssetsHtml extracts asset download URLs and approximate sizes
   const html = `
     <ul>
       <li class="Box-row">
-        <a href="/impeterwayne/BAS_Business_Analysis_Space/releases/download/v1.8.2/BA-Space-1.8.2-linux-x86_64.AppImage">AppImage</a>
+        <a href="/impeterwayne/BA-Space/releases/download/v1.8.2/BA-Space-1.8.2-linux-x86_64.AppImage">AppImage</a>
         <span>380 MB</span>
       </li>
       <li class="Box-row">
-        <a href="/impeterwayne/BAS_Business_Analysis_Space/releases/download/v1.8.2/BA-Space-1.8.2-Setup.exe">Setup</a>
+        <a href="/impeterwayne/BA-Space/releases/download/v1.8.2/BA-Space-1.8.2-Setup.exe">Setup</a>
         <span>302 MB</span>
       </li>
       <li class="Box-row">
-        <a href="/impeterwayne/BAS_Business_Analysis_Space/releases/download/v1.8.2/BA-Space-1.8.2-Setup.exe.blockmap">blockmap</a>
+        <a href="/impeterwayne/BA-Space/releases/download/v1.8.2/BA-Space-1.8.2-Setup.exe.blockmap">blockmap</a>
         <span>324 KB</span>
       </li>
       <li class="Box-row">
-        <a href="/impeterwayne/BAS_Business_Analysis_Space/releases/download/v1.8.2/latest.yml">latest.yml</a>
+        <a href="/impeterwayne/BA-Space/releases/download/v1.8.2/latest.yml">latest.yml</a>
         <span>345 Bytes</span>
       </li>
     </ul>
   `;
 
-  const assets = parseExpandedAssetsHtml(html, 'impeterwayne', 'BAS_Business_Analysis_Space', 'v1.8.2');
+  const assets = parseExpandedAssetsHtml(html, DEFAULT_GITHUB_REPO.owner, DEFAULT_GITHUB_REPO.repo, 'v1.8.2');
   assert.strictEqual(assets.length, 4);
   assert.strictEqual(assets[0].name, 'BA-Space-1.8.2-linux-x86_64.AppImage');
   assert.strictEqual(assets[0].size, 380 * 1024 * 1024);
   assert.strictEqual(assets[0].sizeApproximate, true);
   assert.strictEqual(
     assets[0].downloadUrl,
-    'https://github.com/impeterwayne/BAS_Business_Analysis_Space/releases/download/v1.8.2/BA-Space-1.8.2-linux-x86_64.AppImage'
+    'https://github.com/impeterwayne/BA-Space/releases/download/v1.8.2/BA-Space-1.8.2-linux-x86_64.AppImage'
   );
 
   const parsed = parseGitHubRelease(
@@ -225,14 +225,14 @@ test('parseReleasesAtomEntry extracts title, date, and converts HTML content to 
       <entry>
         <id>tag:github.com,2008:Repository/1/v1.8.2</id>
         <updated>2026-11-25T04:25:20Z</updated>
-        <link rel="alternate" type="text/html" href="https://github.com/impeterwayne/BAS_Business_Analysis_Space/releases/tag/v1.8.2"/>
+        <link rel="alternate" type="text/html" href="https://github.com/impeterwayne/BA-Space/releases/tag/v1.8.2"/>
         <title>1.8.2</title>
         <content>No content.</content>
       </entry>
       <entry>
         <id>tag:github.com,2008:Repository/1/v1.8.0</id>
         <updated>2026-11-22T00:20:41Z</updated>
-        <link rel="alternate" type="text/html" href="https://github.com/impeterwayne/BAS_Business_Analysis_Space/releases/tag/v1.8.0"/>
+        <link rel="alternate" type="text/html" href="https://github.com/impeterwayne/BA-Space/releases/tag/v1.8.0"/>
         <title>Release 1.8.0</title>
         <content type="html">&lt;h2&gt;What&#39;s Changed&lt;/h2&gt;&lt;ul&gt;&lt;li&gt;&lt;strong&gt;Updater&lt;/strong&gt; (&lt;code&gt;app.ts&lt;/code&gt;) &lt;a href=&quot;https://github.com&quot;&gt;link&lt;/a&gt;&lt;/li&gt;&lt;/ul&gt;</content>
       </entry>

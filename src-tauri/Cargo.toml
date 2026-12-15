@@ -1,10 +1,10 @@
 [package]
 name = "ba-space"
-version = "2.1.0"
+version = "2.1.1"
 description = "Business Analyst workspace manager with screen inspection, competitor analysis, and AI agent harnesses"
 authors = ["impeterwayne"]
 license = "MIT"
-repository = "https://github.com/impeterwayne/BAS_Business_Analysis_Space"
+repository = "https://github.com/impeterwayne/BA-Space"
 edition = "2021"
 rust-version = "1.80"
 
