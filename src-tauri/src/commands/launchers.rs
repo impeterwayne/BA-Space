@@ -57,6 +57,12 @@ pub fn open_in_claude_desktop(state: State<'_, AppState>, path: Option<String>) 
 }
 
 #[tauri::command]
+pub fn open_in_codex_desktop(state: State<'_, AppState>, path: Option<String>) -> Value {
+    let settings = state.workspace_service.get_settings();
+    launchers::open_in_codex_desktop(&settings, path.as_deref().unwrap_or(""))
+}
+
+#[tauri::command]
 pub fn open_in_figma(state: State<'_, AppState>, path_or_url: Option<String>) -> Value {
     let settings = state.workspace_service.get_settings();
     launchers::open_in_figma(&settings, path_or_url.as_deref())

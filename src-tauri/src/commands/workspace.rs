@@ -208,7 +208,8 @@ pub fn toolkit_check_status(opts: Value) -> Value {
     let project_path = opts.get("projectPath").and_then(|v| v.as_str()).unwrap_or("");
     let name = opts.get("name").and_then(|v| v.as_str()).unwrap_or("");
     let source_path = opts.get("sourcePath").and_then(|v| v.as_str());
-    toolkit::check_toolkit_status(project_path, name, source_path)
+    let transform = opts.get("transform").and_then(|v| v.as_str());
+    toolkit::check_toolkit_status(project_path, name, source_path, transform)
 }
 
 #[tauri::command]
@@ -217,7 +218,8 @@ pub fn toolkit_deploy(opts: Value) -> Value {
     let name = opts.get("name").and_then(|v| v.as_str()).unwrap_or("");
     let source_path = opts.get("sourcePath").and_then(|v| v.as_str()).unwrap_or("");
     let preserve = opts.get("preserveExisting").and_then(|v| v.as_bool()).unwrap_or(false);
-    toolkit::deploy_toolkit(project_path, name, source_path, preserve)
+    let transform = opts.get("transform").and_then(|v| v.as_str());
+    toolkit::deploy_toolkit(project_path, name, source_path, preserve, transform)
 }
 
 #[tauri::command]
@@ -225,7 +227,8 @@ pub fn toolkit_remove(opts: Value) -> Value {
     let project_path = opts.get("projectPath").and_then(|v| v.as_str()).unwrap_or("");
     let name = opts.get("name").and_then(|v| v.as_str()).unwrap_or("");
     let source_path = opts.get("sourcePath").and_then(|v| v.as_str());
-    toolkit::remove_toolkit(project_path, name, source_path)
+    let transform = opts.get("transform").and_then(|v| v.as_str());
+    toolkit::remove_toolkit(project_path, name, source_path, transform)
 }
 
 #[tauri::command]

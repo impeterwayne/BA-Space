@@ -26,6 +26,8 @@ type OpenCompetitorModalOptions = {
   project: any;
   competitor?: CompetitorData | null;
   initialApk?: { name: string; path: string; size: number } | null;
+  initialPackageName?: string;
+  initialAppName?: string;
   initialFocusField?: 'flow' | 'name' | 'url';
   dom: any;
   icons: Record<string, string>;
@@ -43,6 +45,8 @@ export async function openCompetitorModal({
   project,
   competitor = null,
   initialApk = null,
+  initialPackageName = '',
+  initialAppName = '',
   dom,
   icons,
   configureModalFooter,
@@ -60,13 +64,17 @@ export async function openCompetitorModal({
   // Enlarge modal dialog width for competitor workbench
   dom.modal.classList.add('competitor-modal');
 
-  let currentApkPath = competitor?.apkPath || initialApk?.path || '';
-  let currentApkName = competitor?.apkName || initialApk?.name || (currentApkPath ? currentApkPath.split(/[\\/]/).pop() || '' : '');
-  let currentApkSize = competitor?.apkSize !== undefined ? competitor.apkSize : (initialApk?.size || 0);
+  let currentApkPath = initialApk?.path || competitor?.apkPath || '';
+  let currentApkName = initialApk?.name || competitor?.apkName || (currentApkPath ? currentApkPath.split(/[\\/]/).pop() || '' : '');
+  let currentApkSize = initialApk?.size !== undefined ? initialApk.size : (competitor?.apkSize || 0);
 
-  const defaultName = competitor?.name || (initialApk?.name ? cleanApkAppName(initialApk.name) : '');
+  const defaultPkg = competitor?.packageName || initialPackageName || '';
+  const defaultName =
+    competitor?.name ||
+    initialAppName ||
+    (initialApk?.name ? cleanApkAppName(initialApk.name) : '') ||
+    (defaultPkg ? inferAppNameFromPackage(defaultPkg) : '');
   const defaultUrl = competitor?.url || '';
-  const defaultPkg = competitor?.packageName || '';
   const defaultNotes = competitor?.notes || '';
   const defaultIconUrl = competitor?.iconUrl || '';
   let currentIconUrl = defaultIconUrl;
@@ -181,6 +189,16 @@ export async function openCompetitorModal({
   // Auto-detect on-disk ReaKit status on modal open
   if (project?.path && (defaultPkg || currentApkPath)) {
     void checkAndSyncReakitStatus();
+  }
+
+  // Opportunistically fetch Play Store icon when opened with a package name and no icon yet
+  if (defaultPkg && !currentIconUrl && window.api?.fetchCompetitorIcon) {
+    window.api.fetchCompetitorIcon({ packageName: defaultPkg }).then((res: any) => {
+      if (res?.success && res.iconUrl && !currentIconUrl && modalIconImg.isConnected) {
+        currentIconUrl = res.iconUrl;
+        updateIconPreview(currentIconUrl, nameInput.value);
+      }
+    }).catch(() => {});
   }
 
   function renderApkSection() {
@@ -405,14 +423,18 @@ export async function openCompetitorModal({
               <span>Drop <strong>.apk / .xapk</strong> here, or <button type="button" class="dash-inline-link" id="comp-modal-btn-browse-apk">browse file</button></span>
             </div>
           </div>
-          ${canDownloadApk ? `
-            <div class="comp-modal-apk-empty-actions">
+          <div class="comp-modal-apk-empty-actions">
+            <button type="button" class="dash-comp-btn-adb-pull" id="comp-modal-btn-pull-adb" title="Pull APK directly from connected Android device via ADB">
+              ${icons.device || icons.android || ''}
+              <span>Pull from Device (ADB)</span>
+            </button>
+            ${canDownloadApk ? `
               <button type="button" class="dash-comp-btn-reakit-download" id="comp-modal-btn-download-apk" title="Download APK for ${escapeHtml(targetPkg)}">
                 ${icons.download || ''}
                 <span>Download APK</span>
               </button>
-            </div>
-          ` : ''}
+            ` : ''}
+          </div>
         </div>
       `;
 
@@ -432,6 +454,62 @@ export async function openCompetitorModal({
           void checkAndSyncReakitStatus();
         }
       });
+
+      const pullAdbBtn = apkContainerEl.querySelector('#comp-modal-btn-pull-adb') as HTMLButtonElement | null;
+      if (pullAdbBtn) {
+        pullAdbBtn.addEventListener('click', async (e: Event) => {
+          e.preventDefault();
+          const pkg =
+            pkgInput.value.trim() ||
+            competitor?.packageName ||
+            extractPlayStorePackageName(urlInput.value.trim()) ||
+            '';
+          if (!pkg) {
+            showToast('Enter a package name first to pull APK via ADB', 'info');
+            pkgInput.focus();
+            return;
+          }
+          if (!project?.path) {
+            showToast('Please select a project first', 'error');
+            return;
+          }
+          const origHtml = pullAdbBtn.innerHTML;
+          pullAdbBtn.disabled = true;
+          pullAdbBtn.innerHTML = `<span class="spinner" style="width:11px; height:11px; border-width:2px; display:inline-block; vertical-align:middle; margin-right:4px;"></span> Pulling...`;
+          showToast(`Pulling ${pkg} from device via ADB...`, 'info');
+          try {
+            const res = await window.api.devicePullApk({
+              projectPath: project.path,
+              packageName: pkg,
+              competitorId: isEditing ? competitor?.id : undefined,
+            });
+            if (res?.success && res.apkPath) {
+              currentApkPath = res.apkPath;
+              currentApkName = res.apkName || '';
+              currentApkSize = res.apkSize || 0;
+              const resolvedPkg = res.packageName || pkg;
+              pkgInput.value = resolvedPkg;
+              if (!nameInput.value.trim()) {
+                nameInput.value = res.appName || inferAppNameFromPackage(resolvedPkg);
+                updateIconPreview(currentIconUrl, nameInput.value);
+              }
+              const splitNote = res.isSplit && res.splitCount ? ` (${res.splitCount} split APKs)` : '';
+              showToast(`Pulled ${resolvedPkg}${splitNote}`, 'success');
+              renderApkSection();
+              void checkAndSyncReakitStatus();
+            } else {
+              showToast(`Pull failed: ${res?.error || 'Unknown error'}`, 'error');
+            }
+          } catch (err: any) {
+            showToast(`Pull error: ${err?.message || String(err)}`, 'error');
+          } finally {
+            if (pullAdbBtn.isConnected) {
+              pullAdbBtn.disabled = false;
+              pullAdbBtn.innerHTML = origHtml;
+            }
+          }
+        });
+      }
 
       const downloadBtn = apkContainerEl.querySelector('#comp-modal-btn-download-apk') as HTMLElement;
       if (downloadBtn && isEditing && competitor?.id) {

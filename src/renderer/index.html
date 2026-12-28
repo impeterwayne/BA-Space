@@ -85,7 +85,10 @@
                   <span class="dash-section-title">BA Agent Toolkit</span>
                   <span id="toolkit-status"></span>
                 </button>
-                <div id="toolkit-switch"></div>
+                <div class="toolkit-header-actions">
+                  <div id="toolkit-target-selector"></div>
+                  <div id="toolkit-switch"></div>
+                </div>
               </div>
               <div class="dash-section-body dash-collapsible-body" id="dash-toolkit-body" inert>
                 <div class="dash-collapsible-inner">
@@ -225,6 +228,16 @@
                   <button type="button" class="btn-browse" id="btn-browse-claude-desktop" title="Browse executable">Browse</button>
                 </div>
                 <span class="form-hint">Leave empty to open through the claude:// link registered by Claude Desktop.</span>
+              </div>
+
+              <!-- Codex Desktop -->
+              <div class="form-group-col">
+                <label class="form-label">Codex Desktop path (Optional)</label>
+                <div class="input-browse-group">
+                  <input type="text" id="settings-codex-desktop-path" class="settings-input" placeholder="e.g. %LOCALAPPDATA%\Programs\Codex\Codex.exe" autocomplete="off" spellcheck="false" />
+                  <button type="button" class="btn-browse" id="btn-browse-codex-desktop" title="Browse executable">Browse</button>
+                </div>
+                <span class="form-hint">Leave empty to auto-detect Codex Desktop or open via the codex:// link.</span>
               </div>
 
               <!-- Figma App Path & URL -->
@@ -1074,6 +1087,10 @@
             <button type="button" class="workspace-tool-btn brand-logo-btn" id="btn-claude-desktop" title="Open in Claude Desktop (Code mode)" aria-label="Open in Claude Desktop (Code mode)">
               <span class="workspace-tool-icon"><img src="icons/claude.svg" width="18" height="18" alt="" /></span>
               <span class="workspace-tool-text">Claude Desktop</span>
+            </button>
+            <button type="button" class="workspace-tool-btn brand-logo-btn" id="btn-codex-desktop" title="Open in Codex Desktop" aria-label="Open in Codex Desktop">
+              <span class="workspace-tool-icon"><img src="icons/codex.svg" width="18" height="18" alt="" /></span>
+              <span class="workspace-tool-text">Codex Desktop</span>
             </button>
             <button type="button" class="workspace-tool-btn" id="btn-project-resources" title="Project Resources (Figma, Firebase, Plane, Legacy Docs)" aria-label="Project Resources">
               <span class="workspace-tool-icon" data-icon="Layers"></span>

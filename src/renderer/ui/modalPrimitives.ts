@@ -26,7 +26,7 @@ function createModalPrimitives(dom, options: { onHide?: () => void } = {}) {
     dom.modalOverlay.classList.remove('is-open');
     dom.modalOverlay.style.display = 'none';
     if (dom.modal) {
-      dom.modal.classList.remove('symlink-modal', 'competitor-modal', 'syncthing-modal', 'update-modal');
+      dom.modal.classList.remove('symlink-modal', 'competitor-modal', 'device-apk-modal', 'syncthing-modal', 'update-modal');
     }
     if (typeof options.onHide === 'function') {
       options.onHide();

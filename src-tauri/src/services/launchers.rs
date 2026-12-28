@@ -287,6 +287,64 @@ fn claude_desktop_path_exists(p: &Path) -> bool {
     p.exists() || fs::symlink_metadata(p).is_ok()
 }
 
+fn codex_desktop_folder_uri(dir_path: &str) -> String {
+    if !dir_path.is_empty() {
+        format!("codex://new?path={}", percent_encode_component(dir_path))
+    } else {
+        "codex://".to_string()
+    }
+}
+
+fn find_codex_windows_msix_aumid() -> Option<String> {
+    if !IS_WIN {
+        return None;
+    }
+    let packages_dir = local_data_dir().join("Packages");
+    let entries = fs::read_dir(packages_dir).ok()?;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with("OpenAI.Codex_") {
+            return Some(format!("shell:AppsFolder\\{name}!App"));
+        }
+    }
+    None
+}
+
+pub fn find_codex_desktop_executable() -> Option<String> {
+    let candidates: Vec<PathBuf> = if IS_MAC {
+        mac_apps("Codex.app")
+    } else if IS_WIN {
+        let local = local_data_dir();
+        let pf = program_files();
+        vec![
+            local.join("Programs").join("Codex").join("Codex.exe"),
+            local.join("Programs").join("OpenAI").join("Codex").join("Codex.exe"),
+            local.join("OpenAI").join("Codex").join("Codex.exe"),
+            local.join("Codex").join("Codex.exe"),
+            local.join("Microsoft").join("WindowsApps").join("Codex.exe"),
+            local.join("Microsoft").join("WindowsApps").join("codex-desktop.exe"),
+            pf.join("Codex").join("Codex.exe"),
+            pf.join("OpenAI").join("Codex").join("Codex.exe"),
+        ]
+    } else {
+        vec![
+            home_dir().join(".local").join("bin").join("codex-desktop"),
+            PathBuf::from("/usr/bin/codex-desktop"),
+            PathBuf::from("/usr/local/bin/codex-desktop"),
+            PathBuf::from("/opt/Codex/codex"),
+            PathBuf::from("/opt/Codex/Codex"),
+            PathBuf::from("/opt/codex-desktop/codex-desktop"),
+        ]
+    };
+
+    candidates
+        .into_iter()
+        .find(|p| claude_desktop_path_exists(p))
+        .map(|p| p.to_string_lossy().into_owned())
+        .or_else(|| find_on_path("codex-desktop", true))
+        .or_else(find_codex_windows_msix_aumid)
+}
+
 pub fn find_claude_desktop_executable() -> Option<String> {
     let candidates: Vec<PathBuf> = if IS_MAC {
         mac_apps("Claude.app")
@@ -461,6 +519,7 @@ pub fn detect_integration_paths(paths: &AppPaths, syncthing_binary: Option<Strin
         "antigravityPath": find_antigravity_ide(),
         "antigravityAgentPath": find_antigravity_agent(),
         "claudeDesktopPath": find_claude_desktop_executable(),
+        "codexDesktopPath": find_codex_desktop_executable(),
         "androidStudioPath": detect_path(android_studio_command(), &android_studio_candidates()),
         "scrcpyPath": detect_path("scrcpy", &scrcpy_candidates()),
         "figmaPath": find_figma_executable(),
@@ -572,6 +631,60 @@ pub fn open_in_claude_desktop(settings: &AppSettings, dir_path: &str) -> Value {
         Ok(()) => json!({ "success": true, "method": "desktop", "path": exe }),
         Err(e) => json!({ "success": false, "error": e }),
     }
+}
+
+fn spawn_codex_desktop_target(exe: &str, dir_path: &str, cwd: Option<&Path>) -> Result<(), String> {
+    if IS_WIN && exe.to_ascii_lowercase().starts_with("shell:") {
+        let launch = build_launch("explorer.exe", &[exe.to_string()]);
+        spawn_detached(&launch, cwd, false)
+    } else {
+        let args = if dir_path.is_empty() {
+            Vec::new()
+        } else {
+            vec![dir_path.to_string()]
+        };
+        let launch = build_launch(exe, &args);
+        spawn_detached(&launch, cwd, false)
+    }
+}
+
+pub fn open_in_codex_desktop(settings: &AppSettings, dir_path: &str) -> Value {
+    let folder_uri = codex_desktop_folder_uri(dir_path);
+    let cwd = (!dir_path.is_empty()).then(|| Path::new(dir_path));
+
+    if !settings.codex_desktop_path.is_empty() {
+        let exe = settings.codex_desktop_path.trim();
+        return match spawn_codex_desktop_target(exe, dir_path, cwd) {
+            Ok(()) => json!({ "success": true, "method": "desktop", "path": exe }),
+            Err(e) => json!({ "success": false, "error": e }),
+        };
+    }
+
+    let detected = find_codex_desktop_executable();
+    if let Some(ref exe) = detected {
+        if !exe.to_ascii_lowercase().starts_with("shell:")
+            && spawn_codex_desktop_target(exe, dir_path, cwd).is_ok()
+        {
+            return json!({ "success": true, "method": "desktop", "path": exe });
+        }
+    }
+
+    if open_external_url(&folder_uri, true).is_ok() {
+        return json!({ "success": true, "method": "protocol" });
+    }
+
+    if let Some(ref exe) = detected {
+        if exe.to_ascii_lowercase().starts_with("shell:")
+            && spawn_codex_desktop_target(exe, dir_path, cwd).is_ok()
+        {
+            return json!({ "success": true, "method": "desktop", "path": exe });
+        }
+    }
+
+    json!({
+        "success": false,
+        "error": "Codex Desktop was not found. Set its path in Settings → Integrations."
+    })
 }
 
 pub fn open_in_figma(settings: &AppSettings, path_or_url: Option<&str>) -> Value {
@@ -763,4 +876,22 @@ pub async fn detect_competitor_from_url(http: &reqwest::Client, input_url: &str)
         "success": false,
         "error": "Could not detect app name from the provided link."
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codex_desktop_folder_uri_encodes_path_and_handles_empty() {
+        assert_eq!(codex_desktop_folder_uri(""), "codex://");
+        assert_eq!(
+            codex_desktop_folder_uri("/home/peter/My Project"),
+            "codex://new?path=%2Fhome%2Fpeter%2FMy%20Project"
+        );
+        assert_eq!(
+            codex_desktop_folder_uri(r"C:\Work\BA Space&Docs"),
+            "codex://new?path=C%3A%5CWork%5CBA%20Space%26Docs"
+        );
+    }
 }

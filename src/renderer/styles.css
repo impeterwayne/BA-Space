@@ -259,6 +259,7 @@ img[src*="android"],
 img[src*="antigravity"],
 img[src*="code"],
 img[src*="claude"],
+img[src*="codex"],
 img[src*="opencode"],
 img[src*="obsidian"],
 img[src*="resources"] {
@@ -1224,10 +1225,12 @@ body.no-projects-mode .terminal-welcome {
   .toolkit-header {
     display: grid;
     grid-template-columns: 1fr;
+    gap: var(--spacing-2);
   }
 
-  #toolkit-switch {
+  .toolkit-header-actions {
     margin-left: var(--spacing-8);
+    justify-content: flex-start;
   }
 
   .dashboard-viewer #dash-section-competitors {
@@ -1351,8 +1354,37 @@ body.no-projects-mode .terminal-welcome {
   flex-wrap: wrap;
 }
 
+#toolkit-status {
+  min-height: 22px;
+}
+
 .toolkit-header {
   justify-content: space-between;
+  gap: var(--spacing-2);
+  flex-wrap: wrap;
+}
+
+.toolkit-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3);
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+/* Keep font-weight constant across selected/unselected segments so layout="hug"
+   never shifts track width and aborts Astryx's sliding lens animation. */
+#toolkit-target-selector [role="radio"] {
+  font-weight: 500 !important;
+}
+
+#toolkit-target-selector [role="radio"][aria-checked="true"] {
+  color: var(--color-text-primary);
+}
+
+.toolkit-target-icon {
+  display: block;
+  flex-shrink: 0;
 }
 
 .dash-collapsible-header {
@@ -1411,6 +1443,7 @@ body.no-projects-mode .terminal-welcome {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
   padding: 10px 14px;
   margin-bottom: 10px;
@@ -1420,6 +1453,7 @@ body.no-projects-mode .terminal-welcome {
 }
 
 .dash-toolkit-summary-text {
+  flex: 1 1 280px;
   font-size: 12px;
   color: var(--text-secondary);
   line-height: 1.45;
@@ -2920,6 +2954,7 @@ body.no-projects-mode .terminal-welcome {
 .dash-comp-no-apk-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   width: 100%;
   margin-top: 6px;
@@ -2940,6 +2975,7 @@ body.no-projects-mode .terminal-welcome {
   transition: all var(--transition-fast);
   flex: 1;
   justify-content: center;
+  white-space: nowrap;
 }
 
 .dash-comp-btn-reakit-download:hover {
@@ -2947,6 +2983,36 @@ body.no-projects-mode .terminal-welcome {
   border-color: rgba(56, 189, 248, 0.45);
   color: #7dd3fc;
   transform: translateY(-1px);
+}
+
+.dash-comp-btn-adb-pull {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(16, 185, 129, 0.09);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  color: #34d399;
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  flex: 1;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.dash-comp-btn-adb-pull:hover:not(:disabled) {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(16, 185, 129, 0.48);
+  color: #6ee7b7;
+  transform: translateY(-1px);
+}
+
+.dash-comp-btn-adb-pull:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 .dash-comp-link-apk-btn {
@@ -3129,10 +3195,18 @@ body.no-projects-mode .terminal-welcome {
   padding: 12px 14px;
   background: rgba(255, 255, 255, 0.02);
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 10px;
   transition: all var(--transition-fast);
+}
+
+.comp-modal-apk-empty-inner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
 }
 
 .comp-modal-apk-empty.dragover,
@@ -3472,7 +3546,137 @@ body.no-projects-mode .terminal-welcome {
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-top: 8px;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  margin-top: 2px;
+}
+
+/* Import APK from Device (ADB) Modal */
+.modal.device-apk-modal {
+  width: 540px;
+  max-width: 94vw;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.modal.device-apk-modal .modal-body {
+  overflow-y: auto;
+  max-height: calc(90vh - 120px);
+}
+
+.adb-device-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.adb-pkg-panel {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.02);
+  overflow: hidden;
+}
+
+.adb-pkg-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.adb-pkg-panel-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.adb-pkg-panel-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.45px;
+}
+
+.adb-pkg-system-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.adb-pkg-system-toggle input {
+  accent-color: #34d399;
+  cursor: pointer;
+}
+
+.adb-pkg-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 4px;
+  gap: 2px;
+}
+
+.adb-pkg-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 6px 9px;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.adb-pkg-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+}
+
+.adb-pkg-item.is-selected {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #6ee7b7;
+}
+
+.adb-pkg-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 20px 14px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.adb-pkg-empty.is-error {
+  color: #f87171;
+}
+
+.adb-pkg-more {
+  padding: 6px 9px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-muted);
+  border-top: 1px solid var(--border-subtle);
+  margin-top: 2px;
 }
 
 /* Competitor Apps Catalog */
@@ -6316,6 +6520,10 @@ body.no-projects-mode .terminal-welcome {
 
 #btn-claude-desktop .workspace-tool-icon {
   color: #d97757;
+}
+
+#btn-codex-desktop .workspace-tool-icon {
+  color: var(--text-primary);
 }
 
 /* ═══════════════════════════════════════════════════════

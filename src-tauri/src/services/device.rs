@@ -4,17 +4,20 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, LazyLock, RwLock};
 use std::time::Duration;
 use tokio::process::Command;
+use zip::write::SimpleFileOptions;
 
 use crate::domain::device::{
-    is_package_installed_in_output, parse_aapt_badging, parse_adb_devices_output,
-    parse_device_enrichment, parse_resolve_activity_output,
+    is_package_installed_in_output, normalize_android_package_name, parse_aapt_badging,
+    parse_adb_devices_output, parse_device_enrichment, parse_pm_list_packages_output,
+    parse_pm_path_output, parse_resolve_activity_output,
 };
+use crate::domain::project::infer_app_name_from_package;
 use crate::platform::{
     android_sdk_dirs, configure_hidden_tokio, exe_name, find_on_path, local_data_dir,
     safe_remove_path, spawn_detached, unix_bin_dirs, LaunchSpec, IS_WIN,
@@ -29,6 +32,7 @@ static RE_ABI_ARM64: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)arm64[-
 static RE_ABI_ARMV7: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)armeabi[-_]v7a|armeabi|armv7").unwrap());
 static RE_ABI_X64: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)x86_64|x64").unwrap());
 static RE_ABI_X86: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(?:^|[^a-zA-Z0-9])x86(?:[^a-zA-Z0-9]|$)").unwrap());
+static RE_APK_EXT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\.(apk|xapk|apks)$").unwrap());
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -743,6 +747,350 @@ impl DeviceService {
         Value::Object(res)
     }
 
+    async fn resolve_online_serial(&self, serial: Option<&str>) -> Result<String, String> {
+        let adb = self.get_adb_path();
+        let args = vec!["devices".to_string(), "-l".to_string()];
+        let raw_output = match run_cmd_output(&adb, &args, Duration::from_secs(6), None).await {
+            Ok((true, stdout, _)) => String::from_utf8_lossy(&stdout).into_owned(),
+            _ => match run_cmd_output("adb", &args, Duration::from_secs(6), None).await {
+                Ok((true, stdout, _)) => String::from_utf8_lossy(&stdout).into_owned(),
+                Ok((_, _, stderr)) => {
+                    let msg = String::from_utf8_lossy(&stderr).trim().to_string();
+                    return Err(if msg.is_empty() {
+                        "Failed to run adb devices. Ensure Android platform-tools are installed.".to_string()
+                    } else {
+                        msg
+                    });
+                }
+                Err(e) => {
+                    return Err(format!(
+                        "Could not run adb ({e}). Ensure Android platform-tools are installed and on PATH."
+                    ));
+                }
+            },
+        };
+
+        let devices = parse_adb_devices_output(&raw_output);
+        if let Some(requested) = serial.map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(found) = devices.iter().find(|d| d.serial == requested) {
+                if found.state == "device" {
+                    return Ok(requested.to_string());
+                }
+                if found.state == "unauthorized" {
+                    return Err(format!(
+                        "Device \"{requested}\" is unauthorized. Accept the \"Allow USB debugging?\" prompt on the device and try again."
+                    ));
+                }
+                return Err(format!(
+                    "Device \"{requested}\" is not ready (state: {}). Check the connection and try again.",
+                    found.state
+                ));
+            }
+            return Err(format!("Device \"{requested}\" is not connected."));
+        }
+
+        if let Some(active) = self.get_active_serial() {
+            if devices.iter().any(|d| d.serial == active && d.state == "device") {
+                return Ok(active);
+            }
+        }
+
+        if let Some(online) = devices.iter().find(|d| d.state == "device") {
+            self.set_active_serial(Some(online.serial.clone()));
+            return Ok(online.serial.clone());
+        }
+
+        if let Some(first) = devices.first() {
+            if first.state == "unauthorized" {
+                return Err(format!(
+                    "Device \"{}\" is unauthorized. Accept the \"Allow USB debugging?\" prompt on the device and try again.",
+                    first.serial
+                ));
+            }
+            return Err(format!(
+                "No authorized Android device ready (found \"{}\" in state: {}).",
+                first.serial, first.state
+            ));
+        }
+
+        Err("No connected Android device found. Connect an Android device via USB/Wi-Fi and enable USB debugging.".to_string())
+    }
+
+    pub async fn list_packages(&self, serial: Option<&str>, include_system: bool) -> Value {
+        let target_serial = match self.resolve_online_serial(serial).await {
+            Ok(s) => s,
+            Err(e) => return json!({ "success": false, "error": e }),
+        };
+
+        let adb = self.get_adb_path();
+        let mut args = vec![
+            "-s".to_string(),
+            target_serial.clone(),
+            "shell".to_string(),
+            "pm".to_string(),
+            "list".to_string(),
+            "packages".to_string(),
+        ];
+        if !include_system {
+            args.push("-3".to_string());
+        }
+
+        match run_cmd_output(&adb, &args, Duration::from_secs(15), None).await {
+            Ok((true, stdout, _)) => {
+                let packages = parse_pm_list_packages_output(&String::from_utf8_lossy(&stdout));
+                json!({
+                    "success": true,
+                    "serial": target_serial,
+                    "packages": packages,
+                })
+            }
+            Ok((false, stdout, stderr)) => {
+                let err_s = String::from_utf8_lossy(&stderr).trim().to_string();
+                let out_s = String::from_utf8_lossy(&stdout).trim().to_string();
+                let msg = if !err_s.is_empty() {
+                    err_s
+                } else if !out_s.is_empty() {
+                    out_s
+                } else {
+                    "Failed to list installed packages on device.".to_string()
+                };
+                json!({ "success": false, "error": msg })
+            }
+            Err(e) => json!({ "success": false, "error": e }),
+        }
+    }
+
+    async fn resolve_apk_app_label(&self, apk_path: &Path) -> Option<String> {
+        let aapt = self.get_aapt_path()?;
+        let args = vec![
+            "dump".to_string(),
+            "badging".to_string(),
+            apk_path.to_string_lossy().into_owned(),
+        ];
+        if let Ok((true, stdout, _)) = run_cmd_output(&aapt, &args, Duration::from_secs(20), None).await {
+            let parsed = parse_aapt_badging(&String::from_utf8_lossy(&stdout));
+            if !parsed.app_label.is_empty() {
+                return Some(parsed.app_label);
+            }
+        }
+        None
+    }
+
+    pub async fn pull_apk_from_device(
+        &self,
+        project_path: &str,
+        package_name: &str,
+        serial: Option<&str>,
+    ) -> Value {
+        let pp = project_path.trim();
+        if pp.is_empty() || !Path::new(pp).exists() {
+            return json!({
+                "success": false,
+                "error": "Open a project first: APKs are imported into the project folder."
+            });
+        }
+
+        let Some(pkg) = normalize_android_package_name(package_name) else {
+            return json!({
+                "success": false,
+                "error": "Enter a valid Android package name (e.g. com.example.app)."
+            });
+        };
+
+        let target_serial = match self.resolve_online_serial(serial).await {
+            Ok(s) => s,
+            Err(e) => return json!({ "success": false, "error": e }),
+        };
+
+        let adb = self.get_adb_path();
+        let mut remote_paths = match run_cmd_output(
+            &adb,
+            &[
+                "-s".into(),
+                target_serial.clone(),
+                "shell".into(),
+                "pm".into(),
+                "path".into(),
+                pkg.clone(),
+            ],
+            Duration::from_secs(15),
+            None,
+        )
+        .await
+        {
+            Ok((_, stdout, _)) => parse_pm_path_output(&String::from_utf8_lossy(&stdout)),
+            Err(e) => return json!({ "success": false, "error": e }),
+        };
+
+        if remote_paths.is_empty() {
+            if let Ok((_, stdout, _)) = run_cmd_output(
+                &adb,
+                &[
+                    "-s".into(),
+                    target_serial.clone(),
+                    "shell".into(),
+                    "pm".into(),
+                    "path".into(),
+                    "--user".into(),
+                    "current".into(),
+                    pkg.clone(),
+                ],
+                Duration::from_secs(15),
+                None,
+            )
+            .await
+            {
+                remote_paths = parse_pm_path_output(&String::from_utf8_lossy(&stdout));
+            }
+        }
+
+        if remote_paths.is_empty() {
+            return json!({
+                "success": false,
+                "error": format!("Package \"{pkg}\" was not found on device {target_serial}.")
+            });
+        }
+
+        let temp_dir = std::env::temp_dir().join(format!(
+            "baspace_adb_pull_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        if let Err(e) = fs::create_dir_all(&temp_dir) {
+            return json!({ "success": false, "error": e.to_string() });
+        }
+
+        let result: Value = async {
+            let mut pulled_files: Vec<PathBuf> = Vec::with_capacity(remote_paths.len());
+            let mut used_local_names: HashSet<String> = HashSet::new();
+
+            for (idx, remote_path) in remote_paths.iter().enumerate() {
+                let raw_name = remote_path
+                    .rsplit('/')
+                    .next()
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .unwrap_or_else(|| {
+                        if idx == 0 {
+                            "base.apk".to_string()
+                        } else {
+                            format!("split_{idx}.apk")
+                        }
+                    });
+                let local_name = if used_local_names.insert(raw_name.clone()) {
+                    raw_name
+                } else {
+                    let stem = Path::new(&raw_name)
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("split");
+                    let ext = Path::new(&raw_name)
+                        .extension()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("apk");
+                    let cand = format!("{stem}_{idx}.{ext}");
+                    used_local_names.insert(cand.clone());
+                    cand
+                };
+
+                let staged_path = temp_dir.join(&local_name);
+                match run_cmd_output(
+                    &adb,
+                    &[
+                        "-s".into(),
+                        target_serial.clone(),
+                        "pull".into(),
+                        remote_path.clone(),
+                        staged_path.to_string_lossy().into_owned(),
+                    ],
+                    Duration::from_secs(300),
+                    None,
+                )
+                .await
+                {
+                    Ok((true, _, _)) => {
+                        let size = fs::metadata(&staged_path).map(|m| m.len()).unwrap_or(0);
+                        if size == 0 {
+                            return json!({
+                                "success": false,
+                                "error": format!("Pulled file was empty or missing: {remote_path}")
+                            });
+                        }
+                        pulled_files.push(staged_path);
+                    }
+                    Ok((false, stdout, stderr)) => {
+                        let err_s = String::from_utf8_lossy(&stderr).trim().to_string();
+                        let out_s = String::from_utf8_lossy(&stdout).trim().to_string();
+                        let detail = if !err_s.is_empty() {
+                            err_s
+                        } else if !out_s.is_empty() {
+                            out_s
+                        } else {
+                            format!("Failed to pull {remote_path}")
+                        };
+                        return json!({ "success": false, "error": detail });
+                    }
+                    Err(e) => return json!({ "success": false, "error": e }),
+                }
+            }
+
+            let app_label = self.resolve_apk_app_label(&pulled_files[0]).await;
+            let apks_dir = Path::new(pp).join("workspaces").join(&pkg).join("apks");
+            if let Err(e) = fs::create_dir_all(&apks_dir) {
+                return json!({ "success": false, "error": e.to_string() });
+            }
+
+            let is_split = pulled_files.len() > 1;
+            let (apk_name, final_path) = if !is_split {
+                let name = format!("{pkg}.apk");
+                let dest = apks_dir.join(&name);
+                clean_apks_dir(&apks_dir);
+                if let Err(e) = fs::copy(&pulled_files[0], &dest) {
+                    return json!({ "success": false, "error": e.to_string() });
+                }
+                (name, dest)
+            } else {
+                let name = format!("{pkg}.apks");
+                let staged_bundle = temp_dir.join(&name);
+                if let Err(e) = bundle_split_apks_to_apks(&pkg, &pulled_files, &staged_bundle) {
+                    return json!({
+                        "success": false,
+                        "error": format!("Failed to package split APKs: {e}")
+                    });
+                }
+                let dest = apks_dir.join(&name);
+                clean_apks_dir(&apks_dir);
+                if let Err(e) = fs::copy(&staged_bundle, &dest) {
+                    return json!({ "success": false, "error": e.to_string() });
+                }
+                (name, dest)
+            };
+
+            let apk_size = fs::metadata(&final_path).map(|m| m.len()).unwrap_or(0);
+            let suggested_name = app_label
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| infer_app_name_from_package(&pkg));
+
+            json!({
+                "success": true,
+                "apkPath": final_path.to_string_lossy(),
+                "apkName": apk_name,
+                "apkSize": apk_size,
+                "packageName": pkg,
+                "appName": suggested_name,
+                "serial": target_serial,
+                "splitCount": pulled_files.len(),
+                "isSplit": is_split,
+            })
+        }
+        .await;
+
+        let _ = safe_remove_path(&temp_dir);
+        result
+    }
+
     pub async fn install_apk(&self, serial: Option<&str>, apk_path: &str) -> Value {
         let target_serial = serial
             .filter(|s| !s.is_empty())
@@ -1332,6 +1680,90 @@ fn filter_compatible_apks(all_apks: &[PathBuf], device_abis: &[String]) -> Vec<P
     out
 }
 
+fn clean_apks_dir(apks_dir: &Path) {
+    let Ok(entries) = fs::read_dir(apks_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if path.is_file() && RE_APK_EXT.is_match(&name) {
+            let _ = fs::remove_file(&path);
+        } else if path.is_dir() && name.ends_with("_extracted") {
+            let _ = safe_remove_path(&path);
+        }
+    }
+}
+
+fn bundle_split_apks_to_apks(
+    package_name: &str,
+    apk_files: &[PathBuf],
+    output_path: &Path,
+) -> Result<(), String> {
+    let file = fs::File::create(output_path).map_err(|e| e.to_string())?;
+    let mut writer = zip::ZipWriter::new(file);
+    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let mut split_apks = Vec::with_capacity(apk_files.len());
+    let mut used_names = HashSet::new();
+
+    for (idx, apk_path) in apk_files.iter().enumerate() {
+        let raw_name = apk_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| {
+                if idx == 0 {
+                    "base.apk".to_string()
+                } else {
+                    format!("split_{idx}.apk")
+                }
+            });
+        let entry_name = if used_names.insert(raw_name.clone()) {
+            raw_name
+        } else {
+            let stem = apk_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("split");
+            let candidate = format!("{stem}_{idx}.apk");
+            used_names.insert(candidate.clone());
+            candidate
+        };
+        let split_id = if entry_name == "base.apk" || idx == 0 {
+            "base".to_string()
+        } else {
+            entry_name.trim_end_matches(".apk").to_string()
+        };
+
+        writer
+            .start_file(&entry_name, options)
+            .map_err(|e| e.to_string())?;
+        let mut src = fs::File::open(apk_path).map_err(|e| e.to_string())?;
+        io::copy(&mut src, &mut writer).map_err(|e| e.to_string())?;
+
+        split_apks.push(json!({
+            "file": entry_name,
+            "id": split_id,
+        }));
+    }
+
+    let manifest = json!({
+        "xapk_version": 2,
+        "package_name": package_name,
+        "split_apks": split_apks,
+    });
+    let manifest_bytes = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
+    writer
+        .start_file("manifest.json", options)
+        .map_err(|e| e.to_string())?;
+    writer
+        .write_all(&manifest_bytes)
+        .map_err(|e| e.to_string())?;
+    writer.finish().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 fn detect_package_name_from_obb(obb_path: &Path) -> Option<String> {
     let fname = obb_path.file_name()?.to_str()?;
     if let Some(cap) = RE_OBB_PKG.captures(fname) {
@@ -1342,4 +1774,78 @@ fn detect_package_name_from_obb(obb_path: &Path) -> Option<String> {
         return Some(parent.to_string());
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unique_temp_dir(prefix: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "{prefix}_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn bundles_split_apks_and_extracts_with_manifest() {
+        let temp = unique_temp_dir("baspace_bundle_test");
+        let base_apk = temp.join("base.apk");
+        let split_apk = temp.join("split_config.arm64_v8a.apk");
+        fs::write(&base_apk, b"fake-base-apk").unwrap();
+        fs::write(&split_apk, b"fake-split-apk").unwrap();
+
+        let bundle_path = temp.join("com.example.splits.apks");
+        bundle_split_apks_to_apks(
+            "com.example.splits",
+            &[base_apk.clone(), split_apk.clone()],
+            &bundle_path,
+        )
+        .unwrap();
+
+        let extracted = temp.join("extracted");
+        fs::create_dir_all(&extracted).unwrap();
+        extract_zip_archive(&bundle_path, &extracted).unwrap();
+
+        assert_eq!(fs::read(extracted.join("base.apk")).unwrap(), b"fake-base-apk");
+        assert_eq!(
+            fs::read(extracted.join("split_config.arm64_v8a.apk")).unwrap(),
+            b"fake-split-apk"
+        );
+        let manifest_raw = fs::read_to_string(extracted.join("manifest.json")).unwrap();
+        let manifest: Value = serde_json::from_str(&manifest_raw).unwrap();
+        assert_eq!(manifest["package_name"], "com.example.splits");
+        assert_eq!(manifest["xapk_version"], 2);
+        assert_eq!(manifest["split_apks"].as_array().unwrap().len(), 2);
+
+        let _ = safe_remove_path(&temp);
+    }
+
+    #[test]
+    fn clean_apks_dir_removes_stale_apks_and_extracted_dirs_only() {
+        let temp = unique_temp_dir("baspace_clean_apks_test");
+        fs::write(temp.join("old.apk"), b"apk").unwrap();
+        fs::write(temp.join("old.apks"), b"apks").unwrap();
+        fs::write(temp.join("old.xapk"), b"xapk").unwrap();
+        fs::write(temp.join("notes.txt"), b"keep me").unwrap();
+        let extracted_dir = temp.join("foo.apks_extracted");
+        fs::create_dir_all(&extracted_dir).unwrap();
+        fs::write(extracted_dir.join("base.apk"), b"stale").unwrap();
+
+        clean_apks_dir(&temp);
+
+        assert!(!temp.join("old.apk").exists());
+        assert!(!temp.join("old.apks").exists());
+        assert!(!temp.join("old.xapk").exists());
+        assert!(!extracted_dir.exists());
+        assert!(temp.join("notes.txt").exists());
+
+        let _ = safe_remove_path(&temp);
+    }
 }

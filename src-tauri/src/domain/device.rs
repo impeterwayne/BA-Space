@@ -52,6 +52,7 @@ impl Default for DeviceEnrichment {
 pub struct AaptBadging {
     pub package_name: String,
     pub launch_activity: String,
+    pub app_label: String,
 }
 
 static RE_PHYS_SIZE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)Physical size:\s*(\d+x\d+)").unwrap());
@@ -66,6 +67,10 @@ static RE_WLS_PWR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)Wireless 
 static RE_INET_IP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"inet\s+([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)").unwrap());
 static RE_AAPT_PKG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)package:\s*name=['"]([^'"]+)['"]"#).unwrap());
 static RE_AAPT_ACT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)launchable-activity:\s*name=['"]([^'"]+)['"]"#).unwrap());
+static RE_AAPT_LABEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?im)^application-label:['"]([^'"]+)['"]"#).unwrap());
+static RE_AAPT_LABEL_EN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?im)^application-label-en(?:-[A-Z]{2})?:['"]([^'"]+)['"]"#).unwrap());
+static RE_AAPT_APP_LABEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?im)^application:[^\r\n]*label=['"]([^'"]+)['"]"#).unwrap());
+static RE_VALID_PKG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$").unwrap());
 
 pub fn parse_adb_devices_output(raw_output: &str) -> Vec<ParsedAdbDevice> {
     if raw_output.is_empty() {
@@ -214,6 +219,7 @@ pub fn parse_aapt_badging(raw_output: &str) -> AaptBadging {
         return AaptBadging {
             package_name: String::new(),
             launch_activity: String::new(),
+            app_label: String::new(),
         };
     }
     let package_name = RE_AAPT_PKG
@@ -224,10 +230,90 @@ pub fn parse_aapt_badging(raw_output: &str) -> AaptBadging {
         .captures(raw_output)
         .map(|c| c[1].to_string())
         .unwrap_or_default();
+    let app_label = RE_AAPT_LABEL
+        .captures(raw_output)
+        .or_else(|| RE_AAPT_LABEL_EN.captures(raw_output))
+        .or_else(|| RE_AAPT_APP_LABEL.captures(raw_output))
+        .map(|c| c[1].trim().to_string())
+        .unwrap_or_default();
     AaptBadging {
         package_name,
         launch_activity,
+        app_label,
     }
+}
+
+pub fn normalize_android_package_name(raw: &str) -> Option<String> {
+    let mut candidate = raw.trim();
+    if let Some(prefix) = candidate.get(..8) {
+        if prefix.eq_ignore_ascii_case("package:") {
+            candidate = candidate[8..].trim();
+        }
+    }
+    if candidate.is_empty() {
+        return None;
+    }
+    let resolved = if candidate.contains("://") || candidate.contains("?id=") || candidate.contains("&id=") {
+        crate::domain::project::extract_play_store_package_name(candidate)
+    } else {
+        candidate.to_string()
+    };
+    let resolved = resolved.trim();
+    if RE_VALID_PKG.is_match(resolved) {
+        Some(resolved.to_string())
+    } else {
+        None
+    }
+}
+
+pub fn parse_pm_path_output(raw_output: &str) -> Vec<String> {
+    if raw_output.is_empty() {
+        return Vec::new();
+    }
+    let mut paths = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for line in raw_output.lines() {
+        let trimmed = line.trim();
+        let Some(rest) = trimmed.strip_prefix("package:") else {
+            continue;
+        };
+        let path = rest.trim();
+        if path.is_empty() || !path.starts_with('/') {
+            continue;
+        }
+        if seen.insert(path.to_string()) {
+            paths.push(path.to_string());
+        }
+    }
+    if paths.len() > 1 {
+        if let Some(base_idx) = paths.iter().position(|p| p.rsplit('/').next() == Some("base.apk")) {
+            if base_idx > 0 {
+                let base = paths.remove(base_idx);
+                paths.insert(0, base);
+            }
+        }
+    }
+    paths
+}
+
+pub fn parse_pm_list_packages_output(raw_output: &str) -> Vec<String> {
+    if raw_output.is_empty() {
+        return Vec::new();
+    }
+    let mut packages = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for line in raw_output.lines() {
+        let trimmed = line.trim();
+        let Some(rest) = trimmed.strip_prefix("package:") else {
+            continue;
+        };
+        let pkg = rest.trim();
+        if RE_VALID_PKG.is_match(pkg) && seen.insert(pkg.to_string()) {
+            packages.push(pkg.to_string());
+        }
+    }
+    packages.sort_by_key(|p| p.to_ascii_lowercase());
+    packages
 }
 
 pub fn parse_resolve_activity_output(raw_output: &str) -> String {
@@ -303,11 +389,96 @@ TEST_UNAUTH            unauthorized transport_id:4\n";
 
     #[test]
     fn parses_aapt_badging() {
-        let sample = "package: name='com.shopee.vn' versionCode='32001'\nlaunchable-activity: name='com.shopee.app.ui.home.HomeActivity' label='Shopee'\n";
+        let sample = "package: name='com.shopee.vn' versionCode='32001'\napplication-label:'Shopee'\nlaunchable-activity: name='com.shopee.app.ui.home.HomeActivity' label='Shopee'\n";
         let parsed = parse_aapt_badging(sample);
         assert_eq!(parsed.package_name, "com.shopee.vn");
         assert_eq!(parsed.launch_activity, "com.shopee.app.ui.home.HomeActivity");
+        assert_eq!(parsed.app_label, "Shopee");
         assert_eq!(parse_aapt_badging("").package_name, "");
+        assert_eq!(parse_aapt_badging("").app_label, "");
+
+        let en_fallback = "package: name='com.example.app'\napplication-label-en-US:'Example EN'\n";
+        assert_eq!(parse_aapt_badging(en_fallback).app_label, "Example EN");
+
+        let app_attr_fallback = "package: name='com.example.app'\napplication: label='App Attr' icon='res/icon.png'\n";
+        assert_eq!(parse_aapt_badging(app_attr_fallback).app_label, "App Attr");
+    }
+
+    #[test]
+    fn normalizes_and_validates_android_package_names() {
+        assert_eq!(
+            normalize_android_package_name("  com.mservice.momotransfer  "),
+            Some("com.mservice.momotransfer".to_string())
+        );
+        assert_eq!(
+            normalize_android_package_name("package:com.shopee.vn"),
+            Some("com.shopee.vn".to_string())
+        );
+        assert_eq!(
+            normalize_android_package_name("PACKAGE: com.zing.zalo"),
+            Some("com.zing.zalo".to_string())
+        );
+        assert_eq!(
+            normalize_android_package_name("https://play.google.com/store/apps/details?id=com.spotify.music&hl=en"),
+            Some("com.spotify.music".to_string())
+        );
+        assert_eq!(
+            normalize_android_package_name("market://details?id=org.telegram.messenger"),
+            Some("org.telegram.messenger".to_string())
+        );
+        assert_eq!(
+            normalize_android_package_name("com.360.security"),
+            Some("com.360.security".to_string())
+        );
+
+        assert_eq!(normalize_android_package_name("com.foo; rm -rf /"), None);
+        assert_eq!(normalize_android_package_name("../etc/passwd"), None);
+        assert_eq!(normalize_android_package_name("singlelabel"), None);
+        assert_eq!(normalize_android_package_name("   "), None);
+        assert_eq!(normalize_android_package_name("package:"), None);
+        assert_eq!(normalize_android_package_name("https://example.com/no-id"), None);
+    }
+
+    #[test]
+    fn parses_pm_path_output_single_and_splits() {
+        let single = "package:/data/app/~~abc/com.example.app-xyz/base.apk\r\n";
+        assert_eq!(
+            parse_pm_path_output(single),
+            vec!["/data/app/~~abc/com.example.app-xyz/base.apk"]
+        );
+
+        let splits = "WARNING: some binder message\r\n\
+\r\n\
+package:/data/app/~~abc/com.example.app/split_config.arm64_v8a.apk\r\n\
+package:/data/app/~~abc/com.example.app/split_config.xxhdpi.apk\r\n\
+package:/data/app/~~abc/com.example.app/base.apk\r\n\
+package:/data/app/~~abc/com.example.app/split_config.arm64_v8a.apk\r\n\
+package:not-an-abs-path.apk\r\n";
+        assert_eq!(
+            parse_pm_path_output(splits),
+            vec![
+                "/data/app/~~abc/com.example.app/base.apk",
+                "/data/app/~~abc/com.example.app/split_config.arm64_v8a.apk",
+                "/data/app/~~abc/com.example.app/split_config.xxhdpi.apk",
+            ]
+        );
+        assert!(parse_pm_path_output("").is_empty());
+    }
+
+    #[test]
+    fn parses_pm_list_packages_output() {
+        let raw = "junk line\r\n\
+package:com.Zeta.app\r\n\
+package:com.alpha.app\r\n\
+package:com.alpha.app\r\n\
+package:invalid_single\r\n\
+package:com.bad;id\r\n\
+package:com.beta.one\r\n\r\n";
+        assert_eq!(
+            parse_pm_list_packages_output(raw),
+            vec!["com.alpha.app", "com.beta.one", "com.Zeta.app"]
+        );
+        assert!(parse_pm_list_packages_output("").is_empty());
     }
 
     #[test]

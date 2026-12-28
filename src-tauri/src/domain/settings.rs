@@ -19,6 +19,7 @@ pub struct AppSettings {
     pub antigravity_path: String,
     pub antigravity_agent_path: String,
     pub claude_desktop_path: String,
+    pub codex_desktop_path: String,
     pub figma_path: String,
     pub figma_url: String,
     pub obsidian_path: String,
@@ -44,6 +45,7 @@ impl Default for AppSettings {
             antigravity_path: String::new(),
             antigravity_agent_path: String::new(),
             claude_desktop_path: String::new(),
+            codex_desktop_path: String::new(),
             figma_path: String::new(),
             figma_url: "https://www.figma.com".to_string(),
             obsidian_path: String::new(),
@@ -143,6 +145,7 @@ pub fn normalize_settings(input: Option<&Value>) -> AppSettings {
         antigravity_path: trim_str(get("antigravityPath"), ""),
         antigravity_agent_path: trim_str(get("antigravityAgentPath"), ""),
         claude_desktop_path: trim_str(get("claudeDesktopPath"), ""),
+        codex_desktop_path: trim_str(get("codexDesktopPath"), ""),
         figma_path: trim_str(get("figmaPath"), ""),
         figma_url: trim_str(get("figmaUrl"), "https://www.figma.com"),
         obsidian_path: trim_str(get("obsidianPath"), ""),
@@ -185,6 +188,7 @@ mod tests {
             "antigravityPath": "  antigravity-ide  ",
             "antigravityAgentPath": "  antigravity  ",
             "claudeDesktopPath": "  claude-desktop  ",
+            "codexDesktopPath": "  codex-desktop  ",
         });
         let got = normalize_settings(Some(&input));
         assert_eq!(got.vscode_path, "code");
@@ -192,6 +196,7 @@ mod tests {
         assert_eq!(got.antigravity_path, "antigravity-ide");
         assert_eq!(got.antigravity_agent_path, "antigravity");
         assert_eq!(got.claude_desktop_path, "claude-desktop");
+        assert_eq!(got.codex_desktop_path, "codex-desktop");
         assert_eq!(got.figma_url, "https://www.figma.com");
         assert!(got.auto_check_updates);
     }

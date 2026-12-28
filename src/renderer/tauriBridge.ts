@@ -114,6 +114,7 @@ export function installTauriBridgeIfNeeded(): void {
     openInAntigravity: (path: string) => invoke('open_in_antigravity', { path }),
     openInAntigravityAgent: (path: string) => invoke('open_in_antigravity_agent', { path }),
     openInClaudeDesktop: (path: string) => invoke('open_in_claude_desktop', { path }),
+    openInCodexDesktop: (path: string) => invoke('open_in_codex_desktop', { path }),
     openInFigma: (pathOrUrl?: string) => invoke('open_in_figma', { pathOrUrl: pathOrUrl ?? null }),
     openInObsidian: (pathOrVault?: string) => invoke('open_in_obsidian', { pathOrVault: pathOrVault ?? null }),
     scrcpyMirror: (arg?: any) => invoke('scrcpy_mirror', { arg: arg ?? null }),
@@ -139,7 +140,7 @@ export function installTauriBridgeIfNeeded(): void {
     getMobilerunMcpStatus: (opts: any) => invoke('bakit_mcp_status', { opts }),
     registerMobilerunMcp: (opts: any) => invoke('bakit_mcp_register', { opts }),
     unregisterMobilerunMcp: (opts: any) => invoke('bakit_mcp_unregister', { opts }),
-    unregisterGlobalMobilerunMcp: () => invoke('bakit_mcp_unregister_global'),
+    unregisterGlobalMobilerunMcp: (opts?: any) => invoke('bakit_mcp_unregister_global', { opts: opts || {} }),
 
     // ── BAKit: mobilerun setup ──
     getMobilerunSetupStatus: () => invoke('mobilerun_setup_status'),
@@ -201,6 +202,8 @@ export function installTauriBridgeIfNeeded(): void {
     deviceRestartServer: () => invoke('device_restart_server'),
     deviceMirror: (options?: any) => invoke('device_mirror', { options: options || {} }),
     deviceCaptureUi: (options: any) => invoke('device_capture_ui', { options }),
+    deviceListPackages: (opts?: any) => invoke('device_list_packages', { opts: opts || {} }),
+    devicePullApk: (opts: any) => invoke('device_pull_apk', { opts }),
     deviceInstallApk: (opts: any) => invoke('device_install_apk', { opts }),
     deviceLaunchApp: (opts: any) => invoke('device_launch_app', { opts }),
     deviceSendKey: (opts: any) => invoke('device_send_key', { opts }),

@@ -1,4 +1,4 @@
-import { mountWorkspace } from './ui/workspace';
+import { mountWorkspace, type ToolkitTarget } from './ui/workspace';
 
 /* ═══════════════════════════════════════════════════════
    BA Space — Renderer (Workspace + Sidebar)
@@ -20,6 +20,7 @@ const {
 
 const { initializeRendererLifecycle } = require('./lifecycle');
 const { openCompetitorModal } = require('./modals/competitorModal');
+const { openImportDeviceApkModal } = require('./modals/importDeviceApkModal');
 const { openMobilerunSetupModal } = require('./modals/mobilerunSetupModal');
 const { openUpdateModal } = require('./modals/updateModal');
 const { createModalHelpers } = require('./ui/modalHelpers');
@@ -36,6 +37,7 @@ const state: {
     antigravityPath?: string;
     antigravityAgentPath?: string;
     claudeDesktopPath?: string;
+    codexDesktopPath?: string;
     figmaPath?: string;
     figmaUrl?: string;
     obsidianPath?: string;
@@ -135,6 +137,7 @@ const dom = {
   settingsAntigravityPath: $('#settings-antigravity-path'),
   settingsAntigravityAgentPath: $('#settings-antigravity-agent-path'),
   settingsClaudeDesktopPath: $('#settings-claude-desktop-path') as HTMLInputElement | null,
+  settingsCodexDesktopPath: $('#settings-codex-desktop-path') as HTMLInputElement | null,
   settingsVsCodePath: $('#settings-vscode-path') as HTMLInputElement | null,
   settingsAndroidStudioPath: $('#settings-android-studio-path'),
   settingsFigmaPath: $('#settings-figma-path'),
@@ -146,6 +149,7 @@ const dom = {
   btnBrowseAntigravity: $('#btn-browse-antigravity'),
   btnBrowseAntigravityAgent: $('#btn-browse-antigravity-agent'),
   btnBrowseClaudeDesktop: $('#btn-browse-claude-desktop'),
+  btnBrowseCodexDesktop: $('#btn-browse-codex-desktop'),
   btnBrowseVsCode: $('#btn-browse-vscode'),
   btnBrowseAndroidStudio: $('#btn-browse-android-studio'),
   btnBrowseFigma: $('#btn-browse-figma'),
@@ -172,6 +176,7 @@ const dom = {
   btnCloseDeviceRemoteScreen: $('#btn-close-device-remote-screen'),
   btnBackToDeviceList: $('#btn-dm-back-to-list'),
   btnClaudeDesktop: $('#btn-claude-desktop'),
+  btnCodexDesktop: $('#btn-codex-desktop'),
   btnWorkspaceSyncthing: $('#btn-workspace-syncthing'),
   btnWorkspaceSyncthingBadge: $('#btn-workspace-syncthing-badge'),
   sidebarSyncDot: $('#sidebar-sync-dot'),
@@ -234,6 +239,7 @@ if (isMac) {
     [dom.settingsAntigravityAgentPath, 'e.g. /Applications/Antigravity.app'],
     [dom.settingsVsCodePath, 'e.g. code or /Applications/Visual Studio Code.app'],
     [dom.settingsClaudeDesktopPath, 'e.g. /Applications/Claude.app'],
+    [dom.settingsCodexDesktopPath, 'e.g. /Applications/Codex.app'],
     [dom.settingsFigmaPath, 'e.g. /Applications/Figma.app'],
     [dom.settingsObsidianPath, 'e.g. /Applications/Obsidian.app'],
     [dom.settingsScrcpyPath, 'e.g. scrcpy or /opt/homebrew/bin/scrcpy'],
@@ -267,6 +273,7 @@ function setupBrowseButton(btn, input) {
 setupBrowseButton(dom.btnBrowseAntigravity, dom.settingsAntigravityPath);
 setupBrowseButton(dom.btnBrowseAntigravityAgent, dom.settingsAntigravityAgentPath);
 setupBrowseButton(dom.btnBrowseClaudeDesktop, dom.settingsClaudeDesktopPath);
+setupBrowseButton(dom.btnBrowseCodexDesktop, dom.settingsCodexDesktopPath);
 setupBrowseButton(dom.btnBrowseVsCode, dom.settingsVsCodePath);
 setupBrowseButton(dom.btnBrowseAndroidStudio, dom.settingsAndroidStudioPath);
 setupBrowseButton(dom.btnBrowseFigma, dom.settingsFigmaPath);
@@ -297,6 +304,7 @@ const settingsInputs = [
   dom.settingsAntigravityPath,
   dom.settingsAntigravityAgentPath,
   dom.settingsClaudeDesktopPath,
+  dom.settingsCodexDesktopPath,
   dom.settingsAndroidStudioPath,
   dom.settingsFigmaPath,
   dom.settingsFigmaUrl,
@@ -595,8 +603,10 @@ const { render: renderWorkspace, showToast, renderToolkit } = mountWorkspace({
   subtitle: formatSidebarProjectSubtitle,
   sync: syncProjectConfig,
   toggleToolkit: toggleToolkitComponents,
+  selectToolkitTarget,
   addCompetitor,
   importApk: handleImportCompetitorApk,
+  importApkFromDevice: handleImportApkFromDevice,
 });
 
 const { showModal, hideModal, initializeModalPrimitives } = createModalPrimitives(dom, {
@@ -795,6 +805,13 @@ dom.btnClaudeDesktop?.addEventListener('click', async () => {
   showToast('Opening Claude Desktop (Code mode)...', 'info');
   const res = await window.api.openInClaudeDesktop(projectPath);
   if (!res?.success) showToast(res?.error || 'Failed to open Claude Desktop', 'error');
+});
+dom.btnCodexDesktop?.addEventListener('click', async () => {
+  const projectPath = getRequiredActiveProjectPath();
+  if (!projectPath) return;
+  showToast('Opening Codex Desktop...', 'info');
+  const res = await window.api.openInCodexDesktop(projectPath);
+  if (!res?.success) showToast(res?.error || 'Failed to open Codex Desktop', 'error');
 });
 
 
@@ -1934,7 +1951,7 @@ function extractCompetitorFlows(notes: string): string {
   return words.slice(0, 2).join(' ').toLowerCase();
 }
 
-const reakitBusy = new Map<string, string>(); // compId -> 'downloading' | 'decompiling'
+const reakitBusy = new Map<string, string>(); // compId -> 'downloading' | 'pulling' | 'decompiling'
 const competitorDecodeProgress = new Map<string, { stage: string; percent: number; detail: string; elapsedSec: number }>();
 const inFlightReakitChecks = new Set<string>();
 
@@ -2182,12 +2199,12 @@ function renderDashboardCompetitors(activeProject: any) {
                 `}
               </div>
             </div>
-          ` : (busyState === 'downloading' ? `
+          ` : ((busyState === 'downloading' || busyState === 'pulling') ? `
             <div class="dash-comp-busy-banner">
               <div class="dash-comp-spinner"></div>
               <div class="dash-comp-busy-info">
-                <span class="dash-comp-busy-title">Downloading APK...</span>
-                <span class="dash-comp-busy-sub">Fetching Android package artifacts</span>
+                <span class="dash-comp-busy-title">${busyState === 'pulling' ? 'Pulling APK from Device...' : 'Downloading APK...'}</span>
+                <span class="dash-comp-busy-sub">${busyState === 'pulling' ? 'Extracting installed package via ADB' : 'Fetching Android package artifacts'}</span>
               </div>
             </div>
           ` : `
@@ -2197,11 +2214,19 @@ function renderDashboardCompetitors(activeProject: any) {
                   ${icons.download}
                   <span>Download APK</span>
                 </button>
+                <button type="button" class="dash-comp-btn-adb-pull" data-action="comp-adb-pull" data-comp-id="${esc(comp.id)}" data-comp-name="${esc(comp.name)}" data-pkg="${esc(comp.packageName)}" title="Pull APK for ${esc(comp.packageName)} from connected Android device via ADB">
+                  ${icons.device || icons.android}
+                  <span>Pull from Device</span>
+                </button>
                 <button type="button" class="dash-comp-link-apk-btn" data-action="comp-link-apk" data-comp-id="${esc(comp.id)}" data-comp-name="${esc(comp.name)}" title="Link an existing local APK file">
                   ${icons.apk || icons.android}
                   <span>Link APK</span>
                 </button>
               ` : `
+                <button type="button" class="dash-comp-btn-adb-pull" data-action="comp-adb-pull" data-comp-id="${esc(comp.id)}" data-comp-name="${esc(comp.name)}" data-pkg="" title="Pull APK from connected Android device via ADB">
+                  ${icons.device || icons.android}
+                  <span>Pull from Device</span>
+                </button>
                 <button type="button" class="dash-comp-link-apk-btn" data-action="comp-link-apk" data-comp-id="${esc(comp.id)}" data-comp-name="${esc(comp.name)}" title="Link an APK build to ${esc(comp.name)}">
                   ${icons.apk || icons.android}
                   <span>+ Link APK Build</span>
@@ -2603,6 +2628,97 @@ function renderDashboardCompetitors(activeProject: any) {
     });
   });
 
+  // Pull APK from connected Android device via ADB
+  dom.dashCompetitorList.querySelectorAll('[data-action="comp-adb-pull"]').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const target = e.currentTarget as HTMLElement;
+      const compId = target.dataset.compId;
+      const compName = target.dataset.compName || 'Competitor';
+      const pkg = (target.dataset.pkg || '').trim();
+      if (!compId) return;
+
+      const comp = (activeProject.competitors || []).find((c: any) => c.id === compId);
+      if (!pkg) {
+        openImportDeviceApkModal({
+          project: activeProject,
+          competitor: comp || { id: compId, name: compName },
+          dom,
+          icons,
+          configureModalFooter,
+          showModal,
+          hideModal,
+          showToast,
+          focusModalInputLater,
+          bindModalEnterSubmit,
+          withAsyncButtonState,
+          onSuccess: async (res: any) => {
+            if (comp && res?.apkPath) {
+              if (res.packageName) comp.packageName = res.packageName;
+              comp.apkPath = res.apkPath;
+              comp.apkName = res.apkName;
+              comp.apkSize = res.apkSize;
+              const status = await window.api.getCompetitorReakitStatus({
+                projectPath: activeProject.path,
+                packageName: res.packageName || comp.packageName,
+                apkPath: res.apkPath,
+              }).catch(() => null);
+              if (status?.hasJadx) {
+                comp.jadxStatus = 'ready';
+                comp.jadxSourcePath = status.jadxSourcePath;
+              }
+            }
+            renderDashboardCompetitors(activeProject);
+          },
+        });
+        return;
+      }
+
+      if (reakitBusy.has(compId)) {
+        showToast('Operation in progress for this competitor...', 'info');
+        return;
+      }
+
+      reakitBusy.set(compId, 'pulling');
+      renderDashboardCompetitors(activeProject);
+      showToast(`Pulling APK for ${compName} (${pkg}) from device via ADB...`, 'info');
+
+      try {
+        const res = await window.api.devicePullApk({
+          projectPath: activeProject.path,
+          competitorId: compId,
+          packageName: pkg,
+        });
+
+        if (res?.success && res.apkPath) {
+          const splitNote = res.isSplit && res.splitCount ? ` (${res.splitCount} split APKs)` : '';
+          showToast(`Pulled ${res.apkName || pkg}${splitNote}`, 'success');
+          if (comp) {
+            comp.apkPath = res.apkPath;
+            comp.apkName = res.apkName;
+            comp.apkSize = res.apkSize;
+          }
+          const status = await window.api.getCompetitorReakitStatus({
+            projectPath: activeProject.path,
+            packageName: res.packageName || pkg,
+            apkPath: res.apkPath,
+          }).catch(() => null);
+          if (status?.hasJadx && comp) {
+            comp.jadxStatus = 'ready';
+            comp.jadxSourcePath = status.jadxSourcePath;
+          }
+        } else {
+          showToast(`Pull failed: ${res?.error || 'Unknown error'}`, 'error');
+        }
+      } catch (err: any) {
+        showToast(`Pull error: ${err?.message || String(err)}`, 'error');
+      } finally {
+        reakitBusy.delete(compId);
+        renderDashboardCompetitors(activeProject);
+      }
+    });
+  });
+
   // Download APK via ReaKit
   dom.dashCompetitorList.querySelectorAll('[data-action="comp-reakit-download"]').forEach((btn) => {
     btn.addEventListener('click', async (e) => {
@@ -2980,6 +3096,56 @@ async function handleImportCompetitorApk() {
   }
 }
 
+function handleImportApkFromDevice() {
+  const activeProject = getActiveProject();
+  if (!activeProject) {
+    showToast('Please select a project first', 'error');
+    return;
+  }
+  openImportDeviceApkModal({
+    project: activeProject,
+    dom,
+    icons,
+    configureModalFooter,
+    showModal,
+    hideModal,
+    showToast,
+    focusModalInputLater,
+    bindModalEnterSubmit,
+    withAsyncButtonState,
+    onSuccess: (pullResult: any) => {
+      const targetPkg = String(pullResult?.packageName || '').trim().toLowerCase();
+      const existingComp = (activeProject.competitors || []).find(
+        (c: any) => String(c?.packageName || '').trim().toLowerCase() === targetPkg && Boolean(targetPkg)
+      );
+      openCompetitorModal({
+        project: activeProject,
+        competitor: existingComp || null,
+        initialApk: {
+          name: pullResult.apkName,
+          path: pullResult.apkPath,
+          size: pullResult.apkSize || 0,
+        },
+        initialPackageName: pullResult.packageName,
+        initialAppName: pullResult.appName,
+        dom,
+        icons,
+        configureModalFooter,
+        showModal,
+        hideModal,
+        showToast,
+        focusModalInputLater,
+        bindModalEnterSubmit,
+        withAsyncButtonState,
+        onSuccess: (updated: any) => {
+          activeProject.competitors = updated.competitors;
+          renderDashboardCompetitors(activeProject);
+        },
+      });
+    },
+  });
+}
+
 if (dom.dashBtnImportCompApk) {
   dom.dashBtnImportCompApk.addEventListener('click', () => {
     void handleImportCompetitorApk();
@@ -3223,6 +3389,7 @@ async function saveSettingsFromUI() {
     antigravityPath: dom.settingsAntigravityPath ? cleanVal(dom.settingsAntigravityPath.value) : '',
     antigravityAgentPath: dom.settingsAntigravityAgentPath ? cleanVal(dom.settingsAntigravityAgentPath.value) : '',
     claudeDesktopPath: dom.settingsClaudeDesktopPath ? cleanVal(dom.settingsClaudeDesktopPath.value) : '',
+    codexDesktopPath: dom.settingsCodexDesktopPath ? cleanVal(dom.settingsCodexDesktopPath.value) : '',
     vscodePath: dom.settingsVsCodePath ? cleanVal(dom.settingsVsCodePath.value) : '',
     androidStudioPath: dom.settingsAndroidStudioPath ? cleanVal(dom.settingsAndroidStudioPath.value) : '',
     figmaPath: dom.settingsFigmaPath ? cleanVal(dom.settingsFigmaPath.value) : '',
@@ -3249,6 +3416,7 @@ async function showSettingsScreen() {
     if (dom.settingsAntigravityPath) dom.settingsAntigravityPath.value = state.settings.antigravityPath || 'detecting...';
     if (dom.settingsAntigravityAgentPath) dom.settingsAntigravityAgentPath.value = state.settings.antigravityAgentPath || 'detecting...';
     if (dom.settingsClaudeDesktopPath) dom.settingsClaudeDesktopPath.value = state.settings.claudeDesktopPath || 'detecting...';
+    if (dom.settingsCodexDesktopPath) dom.settingsCodexDesktopPath.value = state.settings.codexDesktopPath || 'detecting...';
     if (dom.settingsVsCodePath) dom.settingsVsCodePath.value = state.settings.vscodePath || 'detecting...';
     if (dom.settingsAndroidStudioPath) dom.settingsAndroidStudioPath.value = state.settings.androidStudioPath || 'detecting...';
     if (dom.settingsFigmaPath) dom.settingsFigmaPath.value = state.settings.figmaPath || '';
@@ -3279,6 +3447,9 @@ async function showSettingsScreen() {
       }
       if (dom.settingsClaudeDesktopPath) {
         dom.settingsClaudeDesktopPath.value = state.settings.claudeDesktopPath || detected.claudeDesktopPath || 'not detected';
+      }
+      if (dom.settingsCodexDesktopPath) {
+        dom.settingsCodexDesktopPath.value = state.settings.codexDesktopPath || detected.codexDesktopPath || 'not detected';
       }
       if (dom.settingsVsCodePath) {
         dom.settingsVsCodePath.value = state.settings.vscodePath || detected.vscodePath || 'not detected';
@@ -3313,6 +3484,9 @@ async function showSettingsScreen() {
       }
       if (dom.settingsClaudeDesktopPath) {
         dom.settingsClaudeDesktopPath.value = state.settings.claudeDesktopPath || 'not detected';
+      }
+      if (dom.settingsCodexDesktopPath) {
+        dom.settingsCodexDesktopPath.value = state.settings.codexDesktopPath || 'not detected';
       }
       if (dom.settingsVsCodePath) {
         dom.settingsVsCodePath.value = state.settings.vscodePath || 'not detected';
@@ -3800,61 +3974,245 @@ async function checkMobilerunSetupOnLaunch() {
   return;
 }
 
-// Toolkit components to link/manage
-const BAKIT_COMPONENTS = [
-  {
-    id: 'bakit_agents',
-    toolkit: 'bakit',
-    name: 'BA Agent Roster',
-    folderName: '.agents/agents',
-    sourceFolder: 'agents',
-    description: 'Deploy ba-lead (orchestrator), code-scout, competitor-analyst, evidence-verifier, figma-analyst, ba-researcher, ba-brainstormer and ba-spec-writer agents.'
+// Toolkit target selection & component definitions
+const TOOLKIT_TARGET_STORAGE_KEY = 'baspace_toolkit_target';
+const TOOLKIT_TARGETS: ToolkitTarget[] = ['antigravity', 'claude', 'codex'];
+
+const TOOLKIT_TARGET_META: Record<
+  ToolkitTarget,
+  { label: string; summary: string; restartHint: string }
+> = {
+  antigravity: {
+    label: 'Antigravity',
+    summary: 'BA agents, template catalog, rules, workflows, competitor app analysis over mobilerun MCP, and Figma design analysis over figma-mcp-android (.agents/).',
+    restartHint: 'Restart the Antigravity agent to load it.',
   },
-  {
-    id: 'bakit_skills',
-    toolkit: 'bakit',
-    name: 'BA Skills & Templates (specs, user-flow, checklist, competitor & Figma analysis, audits, QC, diagrams, Minipower, Office)',
-    folderName: '.agents/skills',
-    sourceFolder: 'skills',
-    description: '45 skills: ba-templates, apk-feature-extractor (Markdown + Excel), research-feature-checklist, ba-checklist, apk-code-index, competitor-app-analysis, mobilerun, figma-ba-analysis, product-decision, specs (docs/project-srs.md), use-case-writer, user-flow (render_diagrams.py), srs-export, prd-html-export, user-story-ac-writer, minipower (18 DOCs), BA-audit-SRS/QnA, global-impact-analyzer/executor, ba-architect/auditor/challenger/consistency/validation, test-cases, qc-* suite, drawio-ai-kit + drawio-*, bpmn-generator, mermaidjs-v11, docx, pdf, document-extraction, brainstorm-features, problem-solving, sequential-thinking.'
+  claude: {
+    label: 'Claude Code',
+    summary: 'BA subagents (.claude/agents/), skills (.claude/skills/), always-on rules (.claude/rules/), slash commands (.claude/commands/), CLAUDE.md, and MCP servers (.mcp.json). Shared config stays at .agents/config/ba-project-config.md.',
+    restartHint: 'Start a new Claude Code session to load it.',
   },
-  {
-    id: 'bakit_rules_workflows',
-    toolkit: 'bakit',
-    name: 'BA Rules, Slash Workflows & Project Config',
-    isMulti: true,
-    folders: [
-      { name: '.agents/rules', source: 'rules', pattern: '.agents/rules/' },
-      { name: '.agents/workflows', source: 'workflows', pattern: '.agents/workflows/' },
-      // The project config is filled in per project: never overwrite it, never delete it.
-      { name: '.agents/config', source: 'config', pattern: '.agents/config/', preserveExisting: true, keepOnRemove: true }
-    ],
-    description: 'Always-on BA rules (6-step PO workflow, mobile reskin documentation, Vietnamese deliverables, naming, device safety, Figma routing, markdown formatting), slash workflows (/ba-checklist, /ba-figma, /ba-spec, /ba-reskin, /ba-review, /ba-export, /ba-export-html, /ba-competitor), and project config (.agents/config/ba-project-config.md).'
+  codex: {
+    label: 'Codex',
+    summary: 'Custom subagents (.codex/agents/*.toml), slash prompts (.codex/prompts/), shared Agent Skills (.agents/skills/) & rules (.agents/rules/), AGENTS.md, and MCP servers (.codex/config.toml).',
+    restartHint: 'Start a new Codex session to load it.',
   },
-  {
-    id: 'bakit_agents_md',
-    toolkit: 'bakit',
-    kind: 'agentsmd',
-    name: 'Delegation Rule (AGENTS.md)',
-    sourceFile: 'agents-md/AGENTS.block.md',
-    description: 'Adds a marked block to the project AGENTS.md so the main Antigravity session plans and dispatches subagents (invoke_subagent) instead of doing the work itself. Your own AGENTS.md content is kept.'
-  },
-  {
-    id: 'bakit_figma_mcp',
-    toolkit: 'bakit',
-    kind: 'mcp',
-    name: 'Figma MCP (workspace plugin)',
-    description: 'Adds figma-mcp-android (npx) as an Antigravity plugin in this workspace (.agents/plugins/figma) so /ba-figma can read the design open in Figma Desktop. Uses the bundled Node.js; needs the figma-mcp-android plugin running in Figma Desktop. Skipped when already registered globally.'
-  },
-  {
-    id: 'bakit_mobilerun_mcp',
-    toolkit: 'bakit',
-    kind: 'mcp',
-    optional: true,
-    name: 'Mobilerun MCP (workspace plugin)',
-    description: 'Optional — only needed when driving a connected Android device (Mobilerun mode). Adds the mobilerun server as an Antigravity plugin in this workspace (.agents/plugins/mobilerun); not auto-enabled when applying the harness so Code-Only saves agent tokens.'
+};
+
+function loadToolkitTarget(): ToolkitTarget {
+  try {
+    const val = localStorage.getItem(TOOLKIT_TARGET_STORAGE_KEY);
+    if (val === 'antigravity' || val === 'claude' || val === 'codex') {
+      return val;
+    }
+  } catch {}
+  return 'antigravity';
+}
+
+function saveToolkitTarget(target: ToolkitTarget) {
+  try {
+    localStorage.setItem(TOOLKIT_TARGET_STORAGE_KEY, target);
+  } catch {}
+}
+
+function getToolkitComponents(target: ToolkitTarget) {
+  const skillsDescription =
+    '45 skills: ba-templates, apk-feature-extractor (Markdown + Excel), research-feature-checklist, ba-checklist, apk-code-index, competitor-app-analysis, mobilerun, figma-ba-analysis, product-decision, specs (docs/project-srs.md), use-case-writer, user-flow (render_diagrams.py), srs-export, prd-html-export, user-story-ac-writer, minipower (18 DOCs), BA-audit-SRS/QnA, global-impact-analyzer/executor, ba-architect/auditor/challenger/consistency/validation, test-cases, qc-* suite, drawio-ai-kit + drawio-*, bpmn-generator, mermaidjs-v11, docx, pdf, document-extraction, brainstorm-features, problem-solving, sequential-thinking.';
+
+  if (target === 'claude') {
+    return [
+      {
+        id: 'bakit_agents',
+        toolkit: 'bakit',
+        target,
+        name: 'BA Agent Roster',
+        folderName: '.claude/agents',
+        sourceFolder: 'agents',
+        transform: 'claude_agents',
+        description: 'Deploys Claude Code subagents (ba-lead, code-scout, competitor-analyst, evidence-verifier, figma-analyst, ba-researcher, ba-brainstormer, ba-spec-writer) with mapped tool allowlists (MCP-enabled analysts inherit MCP tools).',
+      },
+      {
+        id: 'bakit_skills',
+        toolkit: 'bakit',
+        target,
+        name: 'BA Skills & Templates (.claude/skills)',
+        folderName: '.claude/skills',
+        sourceFolder: 'skills',
+        transform: 'claude_skills',
+        description: skillsDescription,
+      },
+      {
+        id: 'bakit_rules_workflows',
+        toolkit: 'bakit',
+        target,
+        name: 'BA Rules, Commands & Project Config',
+        isMulti: true,
+        folders: [
+          { name: '.claude/rules', source: 'rules', pattern: '.claude/rules/', transform: 'claude_rules' },
+          { name: '.claude/commands', source: 'workflows', pattern: '.claude/commands/', transform: 'claude_commands' },
+          // The project config is canonical across all targets: never overwrite it, never delete it.
+          { name: '.agents/config', source: 'config', pattern: '.agents/config/', preserveExisting: true, keepOnRemove: true },
+        ],
+        description: 'Always-loaded BA rules (.claude/rules/), slash commands (.claude/commands/: /ba-checklist, /ba-figma, /ba-spec, /ba-reskin, /ba-review, /ba-export, /ba-export-html, /ba-competitor), and shared project config (.agents/config/ba-project-config.md).',
+      },
+      {
+        id: 'bakit_agents_md',
+        toolkit: 'bakit',
+        target,
+        kind: 'agentsmd',
+        name: 'Delegation Rule (CLAUDE.md)',
+        sourceFile: 'agents-md/AGENTS.block.md',
+        description: 'Adds a marked block to the project CLAUDE.md so the main Claude Code session plans and dispatches subagents with the Agent tool instead of doing the work itself. Your own CLAUDE.md content is kept.',
+      },
+      {
+        id: 'bakit_figma_mcp',
+        toolkit: 'bakit',
+        target,
+        kind: 'mcp',
+        name: 'Figma MCP (.mcp.json)',
+        description: 'Adds figma-mcp-android (npx, stdio) to this project\'s .mcp.json so /ba-figma can read the design open in Figma Desktop. Uses the bundled Node.js; skipped when already registered globally in ~/.claude.json.',
+      },
+      {
+        id: 'bakit_mobilerun_mcp',
+        toolkit: 'bakit',
+        target,
+        kind: 'mcp',
+        optional: true,
+        name: 'Mobilerun MCP (.mcp.json)',
+        description: 'Optional — only needed when driving a connected Android device (Mobilerun mode). Adds the mobilerun server (stdio) to this project\'s .mcp.json; not auto-enabled when applying the harness so Code-Only saves agent tokens.',
+      },
+    ];
   }
-];
+
+  if (target === 'codex') {
+    return [
+      {
+        id: 'bakit_agents',
+        toolkit: 'bakit',
+        target,
+        name: 'BA Agent Roster (.codex/agents)',
+        folderName: '.codex/agents',
+        sourceFolder: 'agents',
+        transform: 'codex_agents',
+        description: 'Converts ba-lead, code-scout, competitor-analyst, evidence-verifier, figma-analyst, ba-researcher, ba-brainstormer and ba-spec-writer to Codex custom agent TOML files (.codex/agents/*.toml).',
+      },
+      {
+        id: 'bakit_skills',
+        toolkit: 'bakit',
+        target,
+        name: 'BA Skills & Templates (.agents/skills)',
+        folderName: '.agents/skills',
+        sourceFolder: 'skills',
+        sharedWith: 'antigravity' as ToolkitTarget,
+        description: `Shared with Antigravity (Codex native Agent Skills path). ${skillsDescription}`,
+      },
+      {
+        id: 'bakit_rules_workflows',
+        toolkit: 'bakit',
+        target,
+        name: 'BA Rules, Codex Prompts & Project Config',
+        isMulti: true,
+        folders: [
+          { name: '.agents/rules', source: 'rules', pattern: '.agents/rules/', sharedWith: 'antigravity' as ToolkitTarget },
+          { name: '.codex/prompts', source: 'workflows', pattern: '.codex/prompts/', transform: 'codex_prompts' },
+          // The project config is canonical across all targets: never overwrite it, never delete it.
+          { name: '.agents/config', source: 'config', pattern: '.agents/config/', preserveExisting: true, keepOnRemove: true },
+        ],
+        description: 'Shared BA rules (.agents/rules/, referenced from AGENTS.md to respect Codex\'s 32 KiB doc budget), Codex slash prompts (.codex/prompts/), and shared project config (.agents/config/ba-project-config.md).',
+      },
+      {
+        id: 'bakit_agents_md',
+        toolkit: 'bakit',
+        target,
+        kind: 'agentsmd',
+        sharedWith: 'antigravity' as ToolkitTarget,
+        name: 'Delegation Rule (AGENTS.md)',
+        sourceFile: 'agents-md/AGENTS.block.md',
+        description: 'Shared with Antigravity. Adds a marked block to AGENTS.md with Codex subagent delegation and pointers to the BA rules in .agents/rules/. Your own AGENTS.md content is kept.',
+      },
+      {
+        id: 'bakit_figma_mcp',
+        toolkit: 'bakit',
+        target,
+        kind: 'mcp',
+        name: 'Figma MCP (.codex/config.toml)',
+        description: 'Adds [mcp_servers.figma-mcp-android] (npx) to this project\'s .codex/config.toml so /ba-figma can read the design open in Figma Desktop. Uses the bundled Node.js; skipped when already registered globally in ~/.codex/config.toml.',
+      },
+      {
+        id: 'bakit_mobilerun_mcp',
+        toolkit: 'bakit',
+        target,
+        kind: 'mcp',
+        optional: true,
+        name: 'Mobilerun MCP (.codex/config.toml)',
+        description: 'Optional — only needed when driving a connected Android device (Mobilerun mode). Adds [mcp_servers.mobilerun] to this project\'s .codex/config.toml; not auto-enabled when applying the harness so Code-Only saves agent tokens.',
+      },
+    ];
+  }
+
+  return [
+    {
+      id: 'bakit_agents',
+      toolkit: 'bakit',
+      target,
+      name: 'BA Agent Roster',
+      folderName: '.agents/agents',
+      sourceFolder: 'agents',
+      description: 'Deploy ba-lead (orchestrator), code-scout, competitor-analyst, evidence-verifier, figma-analyst, ba-researcher, ba-brainstormer and ba-spec-writer agents.',
+    },
+    {
+      id: 'bakit_skills',
+      toolkit: 'bakit',
+      target,
+      name: 'BA Skills & Templates (specs, user-flow, checklist, competitor & Figma analysis, audits, QC, diagrams, Minipower, Office)',
+      folderName: '.agents/skills',
+      sourceFolder: 'skills',
+      sharedWith: 'codex' as ToolkitTarget,
+      description: skillsDescription,
+    },
+    {
+      id: 'bakit_rules_workflows',
+      toolkit: 'bakit',
+      target,
+      name: 'BA Rules, Slash Workflows & Project Config',
+      isMulti: true,
+      folders: [
+        { name: '.agents/rules', source: 'rules', pattern: '.agents/rules/', sharedWith: 'codex' as ToolkitTarget },
+        { name: '.agents/workflows', source: 'workflows', pattern: '.agents/workflows/' },
+        // The project config is filled in per project: never overwrite it, never delete it.
+        { name: '.agents/config', source: 'config', pattern: '.agents/config/', preserveExisting: true, keepOnRemove: true },
+      ],
+      description: 'Always-on BA rules (6-step PO workflow, mobile reskin documentation, Vietnamese deliverables, naming, device safety, Figma routing, markdown formatting), slash workflows (/ba-checklist, /ba-figma, /ba-spec, /ba-reskin, /ba-review, /ba-export, /ba-export-html, /ba-competitor), and project config (.agents/config/ba-project-config.md).',
+    },
+    {
+      id: 'bakit_agents_md',
+      toolkit: 'bakit',
+      target,
+      kind: 'agentsmd',
+      sharedWith: 'codex' as ToolkitTarget,
+      name: 'Delegation Rule (AGENTS.md)',
+      sourceFile: 'agents-md/AGENTS.block.md',
+      description: 'Adds a marked block to the project AGENTS.md so the main Antigravity session plans and dispatches subagents (invoke_subagent) instead of doing the work itself. Your own AGENTS.md content is kept.',
+    },
+    {
+      id: 'bakit_figma_mcp',
+      toolkit: 'bakit',
+      target,
+      kind: 'mcp',
+      name: 'Figma MCP (workspace plugin)',
+      description: 'Adds figma-mcp-android (npx) as an Antigravity plugin in this workspace (.agents/plugins/figma) so /ba-figma can read the design open in Figma Desktop. Uses the bundled Node.js; needs the figma-mcp-android plugin running in Figma Desktop. Skipped when already registered globally.',
+    },
+    {
+      id: 'bakit_mobilerun_mcp',
+      toolkit: 'bakit',
+      target,
+      kind: 'mcp',
+      optional: true,
+      name: 'Mobilerun MCP (workspace plugin)',
+      description: 'Optional — only needed when driving a connected Android device (Mobilerun mode). Adds the mobilerun server as an Antigravity plugin in this workspace (.agents/plugins/mobilerun); not auto-enabled when applying the harness so Code-Only saves agent tokens.',
+    },
+  ];
+}
 
 interface AgentToolkitComponentStatus {
   id: string;
@@ -3865,11 +4223,59 @@ interface AgentToolkitComponentStatus {
   needsInstall?: boolean;
 }
 
-const TOOLKIT_COMPONENTS = [...BAKIT_COMPONENTS];
+let activeToolkitTarget: ToolkitTarget = loadToolkitTarget();
 let agentToolkitRefreshSeq = 0;
 let lastAgentToolkitProjectPath: string | null = null;
 let lastAgentToolkitStatuses: AgentToolkitComponentStatus[] | null = null;
 let activeToolkitMutations = 0;
+
+let toolkitCacheProjectPath: string | null = null;
+let toolkitStatusCache = new Map<ToolkitTarget, AgentToolkitComponentStatus[]>();
+let toolkitCachedBakitPath: string | null = null;
+let lastRenderedToolkitSignature = '';
+
+function clearToolkitCache() {
+  toolkitCacheProjectPath = null;
+  toolkitStatusCache.clear();
+  toolkitCachedBakitPath = null;
+  lastRenderedToolkitSignature = '';
+}
+
+function buildToolkitRenderSignature(projectPath: string, target: ToolkitTarget): string {
+  const parts = TOOLKIT_TARGETS.map((t) => {
+    const list = toolkitStatusCache.get(t);
+    if (!list) return `${t}:none`;
+    return `${t}:${list.map((s) => `${s.id}:${s.sourceExists ? 1 : 0}:${s.exists ? 1 : 0}:${s.globalOnly ? 1 : 0}:${s.needsInstall ? 1 : 0}`).join(',')}`;
+  });
+  return `${projectPath}|${target}|${parts.join('|')}`;
+}
+
+function selectToolkitTarget(target: ToolkitTarget) {
+  if (target === activeToolkitTarget || activeToolkitMutations > 0) return;
+  activeToolkitTarget = target;
+  saveToolkitTarget(target);
+
+  const projectPath = getActiveProject()?.path ?? state.activeProjectPath;
+  const cached = projectPath && toolkitCacheProjectPath === projectPath
+    ? toolkitStatusCache.get(target)
+    : undefined;
+
+  if (projectPath && cached) {
+    lastAgentToolkitStatuses = cached;
+    lastRenderedToolkitSignature = buildToolkitRenderSignature(projectPath, target);
+    updateToolkitControls(cached);
+    renderToolkitList(target, cached);
+    void refreshAgentToolkitStatus({ force: true, silent: true });
+    return;
+  }
+
+  // Keep existing status/count/switch visible while the first fetch finishes.
+  const meta = TOOLKIT_TARGET_META[target];
+  renderToolkit((prev) => ({ ...prev, target, targetLabel: meta.label }));
+  if (projectPath) {
+    void refreshAgentToolkitStatus({ force: true, silent: true });
+  }
+}
 
 function joinFsPath(base: string, rel: string): string {
   const sep = base.includes('\\') ? '\\' : '/';
@@ -3889,18 +4295,34 @@ async function resolveBakitSourcePath(projectPath: string): Promise<string> {
   return bakitPath;
 }
 
-function getToolkitTogglePlan(statuses: AgentToolkitComponentStatus[] | null) {
+async function hasExclusiveTargetFiles(projectPath: string, target: ToolkitTarget): Promise<boolean> {
+  const paths = target === 'antigravity'
+    ? ['.agents/agents', '.agents/workflows']
+    : target === 'claude'
+      ? ['.claude/agents', '.claude/commands', '.claude/rules', '.claude/skills']
+      : ['.codex/agents', '.codex/prompts'];
+  const checks = await Promise.all(
+    paths.map((rel) => window.api.pathExists(joinFsPath(projectPath, rel)).catch(() => false)),
+  );
+  return checks.some(Boolean);
+}
+
+function getToolkitTogglePlan(
+  statuses: AgentToolkitComponentStatus[] | null,
+  target: ToolkitTarget = activeToolkitTarget,
+) {
+  const components = getToolkitComponents(target);
   if (!statuses) {
     return { mode: 'apply' as const, targetIds: [] as string[], hasGlobalOnlyFigma: false };
   }
   const byId = new Map(statuses.map((s) => [s.id, s]));
-  const coreManageable = TOOLKIT_COMPONENTS.filter((comp: any) => {
+  const coreManageable = components.filter((comp: any) => {
     if (comp.optional) return false;
     const st = byId.get(comp.id);
     return Boolean(st?.sourceExists && !st.needsInstall);
   });
   const uncheckedCore = coreManageable.filter((comp: any) => !byId.get(comp.id)?.exists);
-  const removableActive = TOOLKIT_COMPONENTS.filter((comp: any) => {
+  const removableActive = components.filter((comp: any) => {
     const st = byId.get(comp.id);
     return Boolean(st?.exists && !st.needsInstall && !st.globalOnly);
   });
@@ -3921,10 +4343,12 @@ function getToolkitTogglePlan(statuses: AgentToolkitComponentStatus[] | null) {
 }
 
 function updateToolkitControls(statuses: AgentToolkitComponentStatus[] | null, busyLabel?: string) {
-  const plan = getToolkitTogglePlan(statuses);
+  const components = getToolkitComponents(activeToolkitTarget);
+  const meta = TOOLKIT_TARGET_META[activeToolkitTarget];
+  const plan = getToolkitTogglePlan(statuses, activeToolkitTarget);
   const active = statuses?.filter(status => status.exists).length ?? 0;
-  const total = TOOLKIT_COMPONENTS.length;
-  const harness = BAKIT_COMPONENTS.some(component =>
+  const total = components.length;
+  const harness = components.some((component: any) =>
     component.kind !== 'mcp' && statuses?.some(status => status.id === component.id && status.exists)
   );
   const status = !statuses ? busyLabel || 'Idle'
@@ -3933,6 +4357,9 @@ function updateToolkitControls(statuses: AgentToolkitComponentStatus[] | null, b
     : active ? 'Partial' : 'Idle';
 
   renderToolkit({
+    target: activeToolkitTarget,
+    targetLabel: meta.label,
+    targetDisabled: activeToolkitMutations > 0,
     status,
     variant: harness || active === total ? 'success' : active ? 'warning' : 'neutral',
     count: statuses ? `${active}/${total} active` : null,
@@ -3945,23 +4372,38 @@ function updateToolkitControls(statuses: AgentToolkitComponentStatus[] | null, b
 async function setToolkitComponentEnabled(
   comp: any,
   isChecked: boolean,
-  { projectPath, srcBase, silent = false }: { projectPath: string; srcBase: string; silent?: boolean },
-) {
-  const safeDeploy = async (name: string, sourcePath: string, preserveExisting = false) => {
+  {
+    projectPath,
+    srcBase,
+    target = activeToolkitTarget,
+    silent = false,
+    keepSharedWith = null,
+  }: {
+    projectPath: string;
+    srcBase: string;
+    target?: ToolkitTarget;
+    silent?: boolean;
+    keepSharedWith?: ToolkitTarget | null;
+  },
+): Promise<{ skippedShared?: boolean }> {
+  const meta = TOOLKIT_TARGET_META[target];
+  const safeDeploy = async (name: string, sourcePath: string, preserveExisting = false, transform?: string) => {
     const res = await window.api.deployToolkit({
       projectPath,
       name,
       sourcePath,
       preserveExisting,
+      transform,
     });
     if (!res.success) throw new Error(res.error || `Failed to deploy ${name}`);
   };
 
-  const safeRemove = async (name: string, sourcePath: string) => {
+  const safeRemove = async (name: string, sourcePath: string, transform?: string) => {
     const res = await window.api.removeToolkit({
       projectPath,
       name,
       sourcePath,
+      transform,
     });
     if (!res.success) throw new Error(res.error || `Failed to remove ${name}`);
   };
@@ -3971,75 +4413,79 @@ async function setToolkitComponentEnabled(
       const res = await window.api.applyAgentsMdBlock({
         projectPath,
         sourcePath: joinFsPath(srcBase, comp.sourceFile),
+        target,
       });
-      if (!res.success) throw new Error(res.error || 'Failed to update AGENTS.md');
+      if (!res.success) throw new Error(res.error || 'Failed to update delegation instructions');
       if (!silent) {
-        showToast(`Delegation rule written to ${res.agentsMdPath}. Start a new Antigravity conversation to load it.`, 'success');
+        showToast(`Delegation rule written to ${res.agentsMdPath}. ${meta.restartHint}`, 'success');
       }
     } else {
-      const res = await window.api.removeAgentsMdBlock({ projectPath });
-      if (!res.success) throw new Error(res.error || 'Failed to update AGENTS.md');
+      if (keepSharedWith && comp.sharedWith === keepSharedWith) {
+        return { skippedShared: true };
+      }
+      const res = await window.api.removeAgentsMdBlock({ projectPath, target });
+      if (!res.success) throw new Error(res.error || 'Failed to update delegation instructions');
       if (!silent) {
-        showToast('Delegation rule removed from AGENTS.md.', 'success');
+        const fileName = target === 'claude' ? 'CLAUDE.md' : 'AGENTS.md';
+        showToast(`Delegation rule removed from ${fileName}.`, 'success');
       }
     }
-    return;
+    return {};
   }
 
   if (comp.id === 'bakit_figma_mcp') {
     if (isChecked) {
-      const res = await window.api.registerFigmaMcp({ projectPath });
+      const res = await window.api.registerFigmaMcp({ projectPath, target });
       if (!res.success) throw new Error(res.error || 'Failed to register Figma MCP');
       if (!silent) {
         if (res.skipped) {
-          showToast(`figma-mcp-android is already registered globally in ${res.globalConfigPath}; this workspace uses it. No workspace plugin added.`, 'info');
+          showToast(`figma-mcp-android is already registered globally in ${res.globalConfigPath}; this workspace uses it. No workspace config added.`, 'info');
         } else {
-          showToast(`Registered figma-mcp-android in ${res.configPath}. Run the plugin in Figma Desktop and restart the Antigravity agent.`, 'success');
+          showToast(`Registered figma-mcp-android in ${res.configPath}. Run the plugin in Figma Desktop. ${meta.restartHint}`, 'success');
         }
       }
     } else {
-      const res = await window.api.unregisterFigmaMcp({ projectPath });
+      const res = await window.api.unregisterFigmaMcp({ projectPath, target });
       if (!res.success) throw new Error(res.error || 'Failed to unregister Figma MCP');
       if (!silent) {
-        // The global entry is the user's (AndroidHarnessAGY may rely on it): point at it, never edit it.
+        // The global entry is the user's: point at it, never edit it.
         showToast(res.globalConfigPath
-          ? `Workspace plugin removed. figma-mcp-android is still registered globally in ${res.globalConfigPath}; edit that file to stop it.`
+          ? `Workspace config removed. figma-mcp-android is still registered globally in ${res.globalConfigPath}; edit that file to stop it.`
           : `Removed figma-mcp-android from ${res.configPath}.`, res.globalConfigPath ? 'info' : 'success');
       }
     }
-    return;
+    return {};
   }
 
   if (comp.kind === 'mcp') {
     if (isChecked) {
-      const res = await window.api.registerMobilerunMcp({ projectPath });
+      const res = await window.api.registerMobilerunMcp({ projectPath, target });
       if (!res.success) throw new Error(res.error || 'Failed to register mobilerun MCP');
       if (!silent) {
-        showToast(`Registered mobilerun in ${res.configPath}. Restart the Antigravity agent to load it.`, 'success');
-        // An entry from an earlier BAKit in the global config would start mobilerun in every workspace.
+        showToast(`Registered mobilerun in ${res.configPath}. ${meta.restartHint}`, 'success');
         if (
           res.globalRegistered
           && await showConfirmDialog({
             title: 'Remove Global MCP Entry?',
-            message: 'mobilerun is also registered in Antigravity\'s global MCP config, so it starts in every workspace. Remove the global entry?',
+            message: `mobilerun is also registered in ${meta.label}'s global MCP config, so it starts in every workspace. Remove the global entry?`,
             confirmLabel: 'Remove Global Entry',
             cancelLabel: 'Keep Both',
             danger: true,
           })
         ) {
-          const g = await window.api.unregisterGlobalMobilerunMcp();
+          const g = await window.api.unregisterGlobalMobilerunMcp({ target });
           if (!g.success) throw new Error(g.error || 'Failed to remove the global mobilerun entry');
           showToast(`Removed the global mobilerun entry from ${g.configPath}.`, 'success');
         }
       }
     } else {
-      const res = await window.api.unregisterMobilerunMcp({ projectPath });
+      const res = await window.api.unregisterMobilerunMcp({ projectPath, target });
       if (!res.success) throw new Error(res.error || 'Failed to unregister mobilerun MCP');
       if (!silent) {
         showToast(`Removed mobilerun from ${res.configPath}.`, 'success');
       }
     }
-    return;
+    return {};
   }
 
   if (isChecked) {
@@ -4048,33 +4494,365 @@ async function setToolkitComponentEnabled(
     if (comp.isMulti) {
       for (const f of comp.folders) {
         const rel = f.source || f.name;
-        await safeDeploy(f.name, joinFsPath(srcBase, rel), !!f.preserveExisting);
+        await safeDeploy(f.name, joinFsPath(srcBase, rel), !!f.preserveExisting, f.transform);
       }
     } else {
       const rel = comp.sourceFolder || comp.folderName;
-      await safeDeploy(comp.folderName, joinFsPath(srcBase, rel));
+      await safeDeploy(comp.folderName, joinFsPath(srcBase, rel), false, comp.transform);
     }
 
     if (!silent) showToast(`Successfully activated ${comp.name}!`, 'success');
-  } else {
-    if (!silent) showToast(`Deactivating ${comp.name}...`, 'info');
-
-    if (comp.isMulti) {
-      for (const f of comp.folders) {
-        if (f.keepOnRemove) continue;
-        const rel = f.source || f.name;
-        await safeRemove(f.name, joinFsPath(srcBase, rel));
-      }
-    } else {
-      const rel = comp.sourceFolder || comp.folderName;
-      await safeRemove(comp.folderName, joinFsPath(srcBase, rel));
-    }
-
-    if (!silent) showToast(`Successfully deactivated ${comp.name}.`, 'success');
+    return {};
   }
+
+  if (keepSharedWith && comp.sharedWith === keepSharedWith) {
+    return { skippedShared: true };
+  }
+
+  if (!silent) showToast(`Deactivating ${comp.name}...`, 'info');
+
+  let skippedShared = false;
+  if (comp.isMulti) {
+    for (const f of comp.folders) {
+      if (f.keepOnRemove) continue;
+      if (keepSharedWith && f.sharedWith === keepSharedWith) {
+        skippedShared = true;
+        continue;
+      }
+      const rel = f.source || f.name;
+      await safeRemove(f.name, joinFsPath(srcBase, rel), f.transform);
+    }
+  } else {
+    const rel = comp.sourceFolder || comp.folderName;
+    await safeRemove(comp.folderName, joinFsPath(srcBase, rel), comp.transform);
+  }
+
+  if (!silent) showToast(`Successfully deactivated ${comp.name}.`, 'success');
+  return { skippedShared };
 }
 
-async function refreshAgentToolkitStatus({ force = false } = {}) {
+async function fetchToolkitStatusesForTarget(
+  projectPath: string,
+  srcBase: string,
+  target: ToolkitTarget,
+): Promise<AgentToolkitComponentStatus[]> {
+  const components = getToolkitComponents(target);
+  return Promise.all(components.map(async (comp: any) => {
+    if (comp.kind === 'agentsmd') {
+      try {
+        const st = await window.api.getAgentsMdBlockStatus({
+          projectPath,
+          sourcePath: joinFsPath(srcBase, comp.sourceFile),
+          target,
+        });
+        return { id: comp.id, name: comp.name, sourceExists: st.sourceExists, exists: st.installed };
+      } catch {
+        return { id: comp.id, name: comp.name, sourceExists: false, exists: false };
+      }
+    }
+    if (comp.id === 'bakit_figma_mcp') {
+      try {
+        const mcp = await window.api.getFigmaMcpStatus({ projectPath, target });
+        // A global entry serves this workspace too (and holds the plugin port), so it counts as active.
+        return {
+          id: comp.id,
+          name: comp.name,
+          sourceExists: true,
+          exists: mcp.registered || mcp.globalRegistered,
+          globalOnly: !mcp.registered && !!mcp.globalRegistered,
+        };
+      } catch {
+        return { id: comp.id, name: comp.name, sourceExists: false, exists: false };
+      }
+    }
+    if (comp.kind === 'mcp') {
+      try {
+        const mcp = await window.api.getMobilerunMcpStatus({ projectPath, target });
+        return { id: comp.id, name: comp.name, sourceExists: true, exists: mcp.registered };
+      } catch {
+        return { id: comp.id, name: comp.name, sourceExists: false, exists: false };
+      }
+    }
+
+    let sourceExists = false;
+    try {
+      if (comp.isMulti) {
+        const folderChecks = await Promise.all(comp.folders.map(async (f: any) => {
+          const rel = f.source || f.name;
+          return await window.api.pathExists(joinFsPath(srcBase, rel));
+        }));
+        sourceExists = folderChecks.every(v => v);
+      } else {
+        const rel = comp.sourceFolder || comp.folderName;
+        sourceExists = await window.api.pathExists(joinFsPath(srcBase, rel));
+      }
+    } catch {
+      sourceExists = false;
+    }
+
+    let exists = false;
+    if (comp.isMulti) {
+      const subResults = await Promise.all(comp.folders.map(async (f: any) => {
+        try {
+          const rel = f.source || f.name;
+          const status = await window.api.checkToolkitStatus({
+            projectPath,
+            name: f.name,
+            sourcePath: joinFsPath(srcBase, rel),
+            transform: f.transform,
+          });
+          return status.exists;
+        } catch {
+          return false;
+        }
+      }));
+      exists = subResults.every(r => r);
+    } else {
+      try {
+        const rel = comp.sourceFolder || comp.folderName;
+        const status = await window.api.checkToolkitStatus({
+          projectPath,
+          name: comp.folderName,
+          sourcePath: joinFsPath(srcBase, rel),
+          transform: comp.transform,
+        });
+        exists = status.exists;
+      } catch {
+        exists = false;
+      }
+    }
+
+    return {
+      id: comp.id,
+      name: comp.name,
+      sourceExists,
+      exists,
+    };
+  }));
+}
+
+function getToolkitRowIconInfo(compItem: any, target: ToolkitTarget): { key: string; html: string } {
+  if (compItem.id === 'bakit_figma_mcp') {
+    return {
+      key: 'figma',
+      html: icons.figma,
+    };
+  }
+  if (compItem.kind === 'mcp') {
+    return {
+      key: 'android',
+      html: icons.android,
+    };
+  }
+  if (target === 'claude') {
+    return {
+      key: 'claude',
+      html: icons.claude,
+    };
+  }
+  if (target === 'codex') {
+    return {
+      key: 'codex',
+      html: icons.codex,
+    };
+  }
+  // Use <img> instead of icons.antigravity getter to avoid reminting 10 blur <filter> IDs per row.
+  return {
+    key: 'antigravity',
+    html: '<img src="icons/antigravity.svg" width="14" height="14" alt="" style="display:block;" />',
+  };
+}
+
+function ensureToolkitListSkeleton(listContainer: Element, rowCount: number) {
+  const existingItems = listContainer.querySelector('.dash-toolkit-items');
+  if (existingItems && existingItems.querySelectorAll('.symlink-item').length === rowCount) {
+    return;
+  }
+
+  const rowsHtml = Array.from({ length: rowCount }, (_, idx) => `
+    <div class="symlink-item" data-row-index="${idx}" style="border-radius: var(--radius-md); padding: 8px 12px; display: flex; justify-content: space-between; align-items: center; background: var(--bg-elevated); border: 1px solid var(--border-subtle);">
+      <label class="symlink-label" style="cursor: pointer; display: flex; align-items: center; gap: 8px; width: 100%;">
+        <input type="checkbox" class="agent-toolkit-checkbox" data-row-index="${idx}" style="margin-right: 4px;" />
+        <span class="agent-toolkit-row-icon" style="display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex-shrink: 0;"></span>
+        <div class="symlink-info">
+          <span class="symlink-name" style="font-size: 13px; font-weight: 600; color: var(--text-default);">
+            <span class="agent-toolkit-row-title"></span>
+            <span class="agent-toolkit-row-optional" style="display: none; margin-left: 4px; font-size: 10px; font-weight: 500; padding: 1px 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.06); color: var(--text-tertiary); border: 1px solid var(--border-subtle); vertical-align: middle;">Optional</span>
+          </span>
+          <div class="agent-toolkit-row-desc" style="font-size: 11px; color: var(--text-tertiary);"></div>
+        </div>
+      </label>
+      <div style="display:flex; align-items:center; gap:8px; flex-shrink: 0;">
+        <span class="symlink-status-badge agent-toolkit-row-badge"></span>
+      </div>
+    </div>
+  `).join('');
+
+  listContainer.innerHTML = `
+    <div class="dash-toolkit-summary">
+      <div class="dash-toolkit-summary-text">
+        <strong class="dash-toolkit-summary-title"></strong> · <span class="dash-toolkit-summary-desc"></span>
+      </div>
+    </div>
+    <div class="dash-toolkit-items">
+      ${rowsHtml}
+    </div>
+  `;
+
+  listContainer.querySelectorAll('.agent-toolkit-checkbox').forEach((checkbox) => {
+    checkbox.addEventListener('change', async (e: Event) => {
+      const el = e.target as HTMLInputElement;
+      const id = el.dataset.id;
+      const isChecked = el.checked;
+      const currentTarget = activeToolkitTarget;
+      const currentProjectPath = getActiveProject()?.path ?? state.activeProjectPath;
+      const comp: any = getToolkitComponents(currentTarget).find(c => c.id === id);
+
+      if (!comp || !currentProjectPath) return;
+      el.disabled = true;
+      activeToolkitMutations++;
+      updateToolkitControls(lastAgentToolkitStatuses);
+
+      const srcBase = toolkitCacheProjectPath === currentProjectPath && toolkitCachedBakitPath
+        ? toolkitCachedBakitPath
+        : await resolveBakitSourcePath(currentProjectPath);
+
+      try {
+        await setToolkitComponentEnabled(comp, isChecked, {
+          projectPath: currentProjectPath,
+          srcBase,
+          target: currentTarget,
+          silent: false,
+        });
+      } catch (err) {
+        showToast(`Error: ${(err as any).message}`, 'error');
+        el.checked = !isChecked;
+      } finally {
+        el.disabled = false;
+        activeToolkitMutations = Math.max(0, activeToolkitMutations - 1);
+        lastRenderedToolkitSignature = '';
+        if (activeToolkitMutations === 0) {
+          await refreshAgentToolkitStatus({ force: true });
+        }
+      }
+    });
+  });
+}
+
+function renderToolkitList(target: ToolkitTarget, statuses: AgentToolkitComponentStatus[]) {
+  const listContainer = dom.agentToolkitListContainer;
+  if (!listContainer) return;
+
+  const components = getToolkitComponents(target);
+  const meta = TOOLKIT_TARGET_META[target];
+  ensureToolkitListSkeleton(listContainer, components.length);
+
+  const summaryTitle = listContainer.querySelector('.dash-toolkit-summary-title');
+  const summaryDesc = listContainer.querySelector('.dash-toolkit-summary-desc');
+  if (summaryTitle) summaryTitle.textContent = `BAKit — ${meta.label}`;
+  if (summaryDesc) summaryDesc.textContent = meta.summary;
+
+  const byId = new Map(statuses.map((s) => [s.id, s]));
+  const rows = listContainer.querySelectorAll('.dash-toolkit-items .symlink-item');
+
+  components.forEach((compItem: any, idx: number) => {
+    const row = rows[idx] as HTMLElement | undefined;
+    if (!row) return;
+    const stateItem: Partial<AgentToolkitComponentStatus> = byId.get(compItem.id) || { exists: false, sourceExists: false };
+
+    row.style.opacity = !stateItem.needsInstall && !stateItem.sourceExists ? '0.65' : '';
+
+    const label = row.querySelector('.symlink-label') as HTMLElement | null;
+    if (label) {
+      label.style.cursor = stateItem.sourceExists ? 'pointer' : 'not-allowed';
+    }
+
+    const checkbox = row.querySelector('.agent-toolkit-checkbox') as HTMLInputElement | null;
+    if (checkbox) {
+      checkbox.dataset.id = compItem.id;
+      if (compItem.optional) {
+        checkbox.dataset.optional = 'true';
+      } else {
+        delete checkbox.dataset.optional;
+      }
+      if (stateItem.needsInstall) {
+        checkbox.dataset.needsInstall = 'true';
+      } else {
+        delete checkbox.dataset.needsInstall;
+      }
+      const shouldCheck = Boolean(stateItem.exists);
+      if (checkbox.checked !== shouldCheck) {
+        checkbox.checked = shouldCheck;
+      }
+      checkbox.disabled = activeToolkitMutations > 0 || (!stateItem.needsInstall && !stateItem.sourceExists);
+    }
+
+    const iconWrap = row.querySelector('.agent-toolkit-row-icon') as HTMLElement | null;
+    if (iconWrap) {
+      const iconInfo = getToolkitRowIconInfo(compItem, target);
+      if (iconWrap.dataset.iconKey !== iconInfo.key) {
+        iconWrap.dataset.iconKey = iconInfo.key;
+        iconWrap.innerHTML = iconInfo.html;
+      }
+      iconWrap.style.color = iconInfo.key === 'claude'
+        ? '#d97706'
+        : iconInfo.key === 'codex'
+          ? '#60a5fa'
+          : 'var(--accent-default)';
+    }
+
+    const titleEl = row.querySelector('.agent-toolkit-row-title');
+    if (titleEl && titleEl.textContent !== compItem.name) {
+      titleEl.textContent = compItem.name;
+    }
+
+    const optionalEl = row.querySelector('.agent-toolkit-row-optional') as HTMLElement | null;
+    if (optionalEl) {
+      optionalEl.style.display = compItem.optional ? '' : 'none';
+    }
+
+    const descEl = row.querySelector('.agent-toolkit-row-desc');
+    const descText = compItem.description || '';
+    if (descEl && descEl.textContent !== descText) {
+      descEl.textContent = descText;
+    }
+
+    const badgeEl = row.querySelector('.agent-toolkit-row-badge') as HTMLElement | null;
+    if (badgeEl) {
+      if (stateItem.needsInstall) {
+        badgeEl.className = 'symlink-status-badge agent-toolkit-row-badge symlink-status-unlinked';
+        badgeEl.style.background = 'rgba(245, 166, 35, 0.12)';
+        badgeEl.style.color = 'rgb(245, 166, 35)';
+        badgeEl.style.border = '1px solid rgba(245, 166, 35, 0.3)';
+        badgeEl.title = 'Python or mobilerun is not installed. Tick the box to install it.';
+        badgeEl.textContent = 'Needs Setup';
+      } else if (!stateItem.sourceExists) {
+        badgeEl.className = 'symlink-status-badge agent-toolkit-row-badge symlink-status-unlinked';
+        badgeEl.style.background = 'rgba(239, 68, 68, 0.15)';
+        badgeEl.style.color = 'rgb(248, 113, 113)';
+        badgeEl.style.border = '1px solid rgba(239, 68, 68, 0.25)';
+        badgeEl.title = '';
+        badgeEl.textContent = 'Source Missing';
+      } else if (stateItem.exists) {
+        badgeEl.className = 'symlink-status-badge agent-toolkit-row-badge symlink-status-linked';
+        badgeEl.style.background = 'rgba(16, 185, 129, 0.15)';
+        badgeEl.style.color = 'rgb(52, 211, 153)';
+        badgeEl.style.border = '1px solid rgba(16, 185, 129, 0.25)';
+        badgeEl.title = '';
+        badgeEl.textContent = 'Active';
+      } else {
+        badgeEl.className = 'symlink-status-badge agent-toolkit-row-badge symlink-status-unlinked';
+        badgeEl.style.background = 'rgba(255, 255, 255, 0.05)';
+        badgeEl.style.color = 'var(--text-tertiary)';
+        badgeEl.style.border = '1px solid var(--border-subtle)';
+        badgeEl.title = '';
+        badgeEl.textContent = 'Not Present';
+      }
+    }
+  });
+}
+
+async function refreshAgentToolkitStatus({ force = false, silent = false } = {}) {
   if (activeToolkitMutations > 0 && !force) return;
 
   const activeProject = getActiveProject();
@@ -4086,230 +4864,57 @@ async function refreshAgentToolkitStatus({ force = false } = {}) {
   if (!projectPath) {
     lastAgentToolkitProjectPath = null;
     lastAgentToolkitStatuses = null;
+    clearToolkitCache();
     updateToolkitControls(null);
     listContainer.innerHTML = `<div class="symlink-empty-state">No active project path found.</div>`;
     return;
   }
 
+  const target = activeToolkitTarget;
   const refreshSeq = ++agentToolkitRefreshSeq;
   const switchedProject = lastAgentToolkitProjectPath !== projectPath;
+  if (switchedProject) {
+    clearToolkitCache();
+  }
   lastAgentToolkitProjectPath = projectPath;
 
-  const savedScrollTop = listContainer.scrollTop;
-
-  if (switchedProject || !listContainer.innerHTML || listContainer.innerHTML.includes('No active project')) {
+  const hasSkeleton = Boolean(listContainer.querySelector('.dash-toolkit-items'));
+  if (!silent && !hasSkeleton) {
     updateToolkitControls(null, 'Checking…');
     listContainer.innerHTML = `<div style="display:flex; justify-content:center; padding:16px; align-items:center; gap:8px;"><span class="spinner"></span> Checking status...</div>`;
   }
 
-  // 1. Determine toolkit source directories
-  const bakitPath = await resolveBakitSourcePath(projectPath);
-  const srcBaseFor = (_comp: any) => bakitPath;
-
   try {
-    // Fetch statuses for all components
-    const statuses: AgentToolkitComponentStatus[] = await Promise.all(TOOLKIT_COMPONENTS.map(async (comp: any) => {
-      if (comp.kind === 'agentsmd') {
-        try {
-          const st = await window.api.getAgentsMdBlockStatus({
-            projectPath,
-            sourcePath: joinFsPath(srcBaseFor(comp), comp.sourceFile)
-          });
-          return { id: comp.id, name: comp.name, sourceExists: st.sourceExists, exists: st.installed };
-        } catch (e) {
-          return { id: comp.id, name: comp.name, sourceExists: false, exists: false };
-        }
-      }
-      if (comp.id === 'bakit_figma_mcp') {
-        try {
-          const mcp = await window.api.getFigmaMcpStatus({ projectPath });
-          // A global entry serves this workspace too (and holds the plugin port), so it counts as active.
-          return {
-            id: comp.id,
-            name: comp.name,
-            sourceExists: true,
-            exists: mcp.registered || mcp.globalRegistered,
-            globalOnly: !mcp.registered && !!mcp.globalRegistered,
-          };
-        } catch (e) {
-          return { id: comp.id, name: comp.name, sourceExists: false, exists: false };
-        }
-      }
-      if (comp.kind === 'mcp') {
-        try {
-          const mcp = await window.api.getMobilerunMcpStatus({ projectPath });
-          return { id: comp.id, name: comp.name, sourceExists: true, exists: mcp.registered };
-        } catch (e) {
-          return { id: comp.id, name: comp.name, sourceExists: false, exists: false };
-        }
-      }
-      const srcBase = srcBaseFor(comp);
-      
-      let sourceExists = false;
-      try {
-        if (comp.isMulti) {
-          const folderChecks = await Promise.all(comp.folders.map(async (f: any) => {
-            const rel = f.source || f.name;
-            return await window.api.pathExists(joinFsPath(srcBase, rel));
-          }));
-          sourceExists = folderChecks.every(v => v);
-        } else {
-          const rel = comp.sourceFolder || comp.folderName;
-          sourceExists = await window.api.pathExists(joinFsPath(srcBase, rel));
-        }
-      } catch (err) {
-        sourceExists = false;
-      }
-
-      let exists = false;
-      if (comp.isMulti) {
-        const subResults = await Promise.all(comp.folders.map(async (f: any) => {
-          try {
-            const rel = f.source || f.name;
-            const status = await window.api.checkToolkitStatus({
-              projectPath,
-              name: f.name,
-              sourcePath: joinFsPath(srcBase, rel)
-            });
-            return status.exists;
-          } catch (e) {
-            return false;
-          }
-        }));
-        exists = subResults.every(r => r);
-      } else {
-        try {
-          const rel = comp.sourceFolder || comp.folderName;
-          const status = await window.api.checkToolkitStatus({
-            projectPath,
-            name: comp.folderName,
-            sourcePath: joinFsPath(srcBase, rel)
-          });
-          exists = status.exists;
-        } catch (e) {
-          exists = false;
-        }
-      }
-
-      return {
-        id: comp.id,
-        name: comp.name,
-        sourceExists,
-        exists
-      };
-    }));
+    const bakitPath = await resolveBakitSourcePath(projectPath);
+    const entries = await Promise.all(
+      TOOLKIT_TARGETS.map(async (t) => [t, await fetchToolkitStatusesForTarget(projectPath, bakitPath, t)] as const),
+    );
 
     if (refreshSeq !== agentToolkitRefreshSeq) return;
     if (activeToolkitMutations > 0 && !force) return;
 
-    lastAgentToolkitStatuses = statuses;
-    updateToolkitControls(statuses);
-
-    const getStatus = (id: string): any => statuses.find(s => s.id === id) || { exists: false, sourceExists: false };
-
-    function renderComponentItem(compItem: any) {
-      const stateItem = getStatus(compItem.id);
-      let badgeHTML = '';
-      let checked = '';
-      let disabledAttr = '';
-      let opacityStyle = '';
-
-      if (stateItem.needsInstall) {
-        badgeHTML = `<span class="symlink-status-badge symlink-status-unlinked" style="background: rgba(245, 166, 35, 0.12); color: rgb(245, 166, 35); border: 1px solid rgba(245, 166, 35, 0.3);" title="Python or mobilerun is not installed. Tick the box to install it.">Needs Setup</span>`;
-        if (stateItem.exists) checked = 'checked';
-      } else if (!stateItem.sourceExists) {
-        badgeHTML = `<span class="symlink-status-badge symlink-status-unlinked" style="background: rgba(239, 68, 68, 0.15); color: rgb(248, 113, 113); border: 1px solid rgba(239, 68, 68, 0.25);">Source Missing</span>`;
-        disabledAttr = 'disabled';
-        opacityStyle = 'opacity: 0.65;';
-      } else if (stateItem.exists) {
-        badgeHTML = `<span class="symlink-status-badge symlink-status-linked" style="background: rgba(16, 185, 129, 0.15); color: rgb(52, 211, 153); border: 1px solid rgba(16, 185, 129, 0.25);">Active</span>`;
-        checked = 'checked';
-      } else {
-        badgeHTML = `<span class="symlink-status-badge symlink-status-unlinked" style="background: rgba(255, 255, 255, 0.05); color: var(--text-tertiary); border: 1px solid var(--border-subtle);">Not Present</span>`;
-      }
-
-      let compIcon = '';
-      if (compItem.id === 'bakit_figma_mcp') {
-        compIcon = `<span style="display: inline-flex; align-items: center; justify-content: center; color: var(--accent-default); width: 16px; height: 16px;">${icons.figma}</span>`;
-      } else if (compItem.kind === 'mcp') {
-        compIcon = `<span style="display: inline-flex; align-items: center; justify-content: center; color: var(--accent-default); width: 16px; height: 16px;">${icons.android}</span>`;
-      } else if (compItem.id.includes('antigravity')) {
-        compIcon = `<span style="display: inline-flex; align-items: center; justify-content: center; color: var(--accent-default); width: 16px; height: 16px;">${icons.antigravity}</span>`;
-      } else if (compItem.id.includes('claude')) {
-        compIcon = `<span style="display: inline-flex; align-items: center; justify-content: center; color: #d97706; width: 16px; height: 16px;">${icons.claude}</span>`;
-      } else if (compItem.id.includes('codex')) {
-        compIcon = `<span style="display: inline-flex; align-items: center; justify-content: center; color: #2563eb; width: 16px; height: 16px;">${icons.codex}</span>`;
-      } else if (compItem.id.includes('opencode')) {
-        compIcon = `<span style="display: inline-flex; align-items: center; justify-content: center; color: #4b5563; width: 16px; height: 16px;">${icons.opencode}</span>`;
-      } else {
-        compIcon = `<span style="display: inline-flex; align-items: center; justify-content: center; color: var(--accent-default); width: 16px; height: 16px;">${icons.agentToolkit}</span>`;
-      }
-
-      return `
-        <div class="symlink-item" style="border-radius: var(--radius-md); padding: 8px 12px; display: flex; justify-content: space-between; align-items: center; background: var(--bg-elevated); border: 1px solid var(--border-subtle); ${opacityStyle}">
-          <label class="symlink-label" style="cursor: ${stateItem.sourceExists ? 'pointer' : 'not-allowed'}; display: flex; align-items: center; gap: 8px; width: 100%;">
-            <input type="checkbox" class="agent-toolkit-checkbox" data-id="${compItem.id}" ${compItem.optional ? 'data-optional="true"' : ''} ${stateItem.needsInstall ? 'data-needs-install="true"' : ''} ${checked} ${disabledAttr} style="margin-right: 4px;" />
-            ${compIcon}
-            <div class="symlink-info">
-              <span class="symlink-name" style="font-size: 13px; font-weight: 600; color: var(--text-default);">${compItem.name}${compItem.optional ? ' <span style="margin-left: 4px; font-size: 10px; font-weight: 500; padding: 1px 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.06); color: var(--text-tertiary); border: 1px solid var(--border-subtle); vertical-align: middle;">Optional</span>' : ''}</span>
-              <div style="font-size: 11px; color: var(--text-tertiary);">${compItem.description || ''}</div>
-            </div>
-          </label>
-          <div style="display:flex; align-items:center; gap:8px; flex-shrink: 0;">
-            ${badgeHTML}
-          </div>
-        </div>
-      `;
+    toolkitCacheProjectPath = projectPath;
+    toolkitCachedBakitPath = bakitPath;
+    for (const [t, list] of entries) {
+      toolkitStatusCache.set(t, list);
     }
 
-    // Generate BAKit HTML Group
-    const bakitItemsHtml = BAKIT_COMPONENTS.map(b => renderComponentItem(b)).join('');
+    const activeTarget = activeToolkitTarget;
+    const statuses = toolkitStatusCache.get(activeTarget) || [];
+    const nextSignature = buildToolkitRenderSignature(projectPath, activeTarget);
 
-    listContainer.innerHTML = `
-      <div class="dash-toolkit-summary">
-        <div class="dash-toolkit-summary-text">
-          <strong>BAKit — Antigravity BA Toolkit</strong> · BA agents, template catalog, competitor app analysis over mobilerun MCP, and Figma design analysis over figma-mcp-android.
-        </div>
-      </div>
-      <div class="dash-toolkit-items">
-        ${bakitItemsHtml}
-      </div>
-    `;
+    if (silent && nextSignature === lastRenderedToolkitSignature) {
+      return;
+    }
 
-    listContainer.scrollTop = savedScrollTop;
-
-    listContainer.querySelectorAll('.agent-toolkit-checkbox').forEach((checkbox) => {
-      checkbox.addEventListener('change', async (e: any) => {
-        const target = e.target;
-        const id = target.dataset.id;
-        const isChecked = target.checked;
-        const comp: any = TOOLKIT_COMPONENTS.find(c => c.id === id);
-
-        if (!comp) return;
-        target.disabled = true;
-        activeToolkitMutations++;
-        updateToolkitControls(lastAgentToolkitStatuses);
-
-        const srcBase = srcBaseFor(comp);
-
-        try {
-          await setToolkitComponentEnabled(comp, isChecked, { projectPath, srcBase, silent: false });
-        } catch (err) {
-          showToast(`Error: ${(err as any).message}`, 'error');
-          target.checked = !isChecked;
-        } finally {
-          target.disabled = false;
-          activeToolkitMutations = Math.max(0, activeToolkitMutations - 1);
-          if (activeToolkitMutations === 0) {
-            await refreshAgentToolkitStatus({ force: true });
-          }
-        }
-      });
-    });
-
+    lastAgentToolkitStatuses = statuses;
+    lastRenderedToolkitSignature = nextSignature;
+    updateToolkitControls(statuses);
+    renderToolkitList(activeTarget, statuses);
   } catch (err: any) {
-    if (refreshSeq !== agentToolkitRefreshSeq) return;
+    if (refreshSeq !== agentToolkitRefreshSeq || target !== activeToolkitTarget) return;
     lastAgentToolkitStatuses = null;
+    lastRenderedToolkitSignature = '';
     updateToolkitControls(null);
     listContainer.innerHTML = `<div style="color:var(--danger-default); padding:16px;">Failed to load status: ${err.message}</div>`;
   }
@@ -4325,13 +4930,17 @@ async function toggleToolkitComponents() {
     return;
   }
 
+  const target = activeToolkitTarget;
+  const meta = TOOLKIT_TARGET_META[target];
+  const components = getToolkitComponents(target);
+
   if (!lastAgentToolkitStatuses || lastAgentToolkitProjectPath !== projectPath) {
     await refreshAgentToolkitStatus({ force: true });
   }
 
-  const plan = getToolkitTogglePlan(lastAgentToolkitStatuses);
+  const plan = getToolkitTogglePlan(lastAgentToolkitStatuses, target);
   if (plan.targetIds.length === 0) {
-    showToast('No toolkit components available to update.', 'info');
+    showToast(`No ${meta.label} toolkit components available to update.`, 'info');
     return;
   }
 
@@ -4348,19 +4957,33 @@ async function toggleToolkitComponents() {
   });
 
   let succeededCount = 0;
+  let keptSharedFor: ToolkitTarget | null = null;
+  let keptSharedAny = false;
   const errors: string[] = [];
 
   try {
+    if (!shouldEnable && (target === 'antigravity' || target === 'codex')) {
+      const peer: ToolkitTarget = target === 'codex' ? 'antigravity' : 'codex';
+      if (await hasExclusiveTargetFiles(projectPath, peer)) {
+        keptSharedFor = peer;
+      }
+    }
+
     const srcBase = await resolveBakitSourcePath(projectPath);
     for (const id of plan.targetIds) {
-      const comp: any = TOOLKIT_COMPONENTS.find((c) => c.id === id);
+      const comp: any = components.find((c) => c.id === id);
       if (!comp) continue;
       try {
-        await setToolkitComponentEnabled(comp, shouldEnable, {
+        const res = await setToolkitComponentEnabled(comp, shouldEnable, {
           projectPath,
           srcBase,
+          target,
           silent: true,
+          keepSharedWith: keptSharedFor,
         });
+        if (res.skippedShared) {
+          keptSharedAny = true;
+        }
         succeededCount++;
       } catch (err: any) {
         errors.push(err?.message || String(err));
@@ -4368,29 +4991,34 @@ async function toggleToolkitComponents() {
     }
   } finally {
     activeToolkitMutations = Math.max(0, activeToolkitMutations - 1);
+    lastRenderedToolkitSignature = '';
     await refreshAgentToolkitStatus({ force: true });
   }
+
+  const sharedNote = keptSharedAny && keptSharedFor
+    ? ` (kept shared .agents/skills, .agents/rules, AGENTS.md for ${TOOLKIT_TARGET_META[keptSharedFor].label})`
+    : '';
 
   if (errors.length === 0) {
     if (shouldEnable) {
       showToast(
-        `Applied ${succeededCount} toolkit component${succeededCount === 1 ? '' : 's'}.`,
+        `Applied ${succeededCount} ${meta.label} toolkit component${succeededCount === 1 ? '' : 's'}.`,
         'success',
       );
     } else {
       showToast(
-        `Removed ${succeededCount} toolkit component${succeededCount === 1 ? '' : 's'}${plan.hasGlobalOnlyFigma ? ' (global Figma MCP unchanged)' : ''}.`,
+        `Removed ${succeededCount} ${meta.label} toolkit component${succeededCount === 1 ? '' : 's'}${plan.hasGlobalOnlyFigma ? ' (global Figma MCP unchanged)' : ''}${sharedNote}.`,
         'success',
       );
     }
   } else if (succeededCount > 0) {
     showToast(
-      `${shouldEnable ? 'Applied' : 'Removed'} ${succeededCount}/${plan.targetIds.length} toolkit components (${errors.length} failed: ${errors[0]}).`,
+      `${shouldEnable ? 'Applied' : 'Removed'} ${succeededCount}/${plan.targetIds.length} ${meta.label} toolkit components (${errors.length} failed: ${errors[0]}).`,
       'error',
     );
   } else {
     showToast(
-      `Failed to ${shouldEnable ? 'apply' : 'remove'} toolkit: ${errors[0]}`,
+      `Failed to ${shouldEnable ? 'apply' : 'remove'} ${meta.label} toolkit: ${errors[0]}`,
       'error',
     );
   }

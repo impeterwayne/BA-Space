@@ -160,6 +160,7 @@ declare global {
       openInAntigravity: (path: string) => Promise<any>;
       openInAntigravityAgent: (path: string) => Promise<any>;
       openInClaudeDesktop: (path: string) => Promise<{ success: boolean; method?: string; path?: string; error?: string }>;
+      openInCodexDesktop: (path: string) => Promise<{ success: boolean; method?: string; path?: string; error?: string }>;
       openInFigma: (pathOrUrl?: string) => Promise<any>;
       openInObsidian: (pathOrVault?: string) => Promise<any>;
       scrcpyMirror: (serial?: string) => Promise<any>;
@@ -179,6 +180,7 @@ declare global {
         antigravityPath?: string;
         antigravityAgentPath?: string;
         claudeDesktopPath?: string;
+        codexDesktopPath?: string;
         figmaPath?: string;
         figmaUrl?: string;
         obsidianPath?: string;
@@ -201,6 +203,7 @@ declare global {
         antigravityPath?: string;
         antigravityAgentPath?: string;
         claudeDesktopPath?: string;
+        codexDesktopPath?: string;
         figmaPath?: string;
         figmaUrl?: string;
         obsidianPath?: string;
@@ -222,6 +225,7 @@ declare global {
         antigravityPath?: string;
         antigravityAgentPath?: string;
         claudeDesktopPath?: string;
+        codexDesktopPath?: string;
         figmaPath?: string;
         figmaUrl?: string;
         obsidianPath?: string;
@@ -244,6 +248,7 @@ declare global {
         antigravityPath: string | null;
         antigravityAgentPath: string | null;
         claudeDesktopPath?: string | null;
+        codexDesktopPath?: string | null;
         androidStudioPath: string | null;
         scrcpyPath?: string | null;
         figmaPath?: string | null;
@@ -259,31 +264,31 @@ declare global {
       scanSymlinks: (opts: { projectPath: string }) => Promise<any[]>;
       createDirectory: (path: string) => Promise<any>;
       pathExists: (path: string) => Promise<boolean>;
-      checkToolkitStatus: (opts: { projectPath: string; name: string; sourcePath?: string }) => Promise<{ exists: boolean }>;
-      deployToolkit: (opts: { projectPath: string; name: string; sourcePath: string; preserveExisting?: boolean }) => Promise<{ success: boolean; error?: string }>;
-      removeToolkit: (opts: { projectPath: string; name: string; sourcePath?: string }) => Promise<{ success: boolean; error?: string }>;
+      checkToolkitStatus: (opts: { projectPath: string; name: string; sourcePath?: string; transform?: string }) => Promise<{ exists: boolean }>;
+      deployToolkit: (opts: { projectPath: string; name: string; sourcePath: string; preserveExisting?: boolean; transform?: string }) => Promise<{ success: boolean; error?: string }>;
+      removeToolkit: (opts: { projectPath: string; name: string; sourcePath?: string; transform?: string }) => Promise<{ success: boolean; error?: string }>;
       getDefaultToolkitSources: () => Promise<{ bakitPath: string }>;
 
-      // ── BAKit: mobilerun MCP as a workspace plugin (.agents/plugins/mobilerun) ──
-      getMobilerunMcpStatus: (opts: { projectPath: string }) => Promise<{ registered: boolean; configPath: string; pythonPath: string | null; globalRegistered: boolean; globalConfigPath: string; error?: string }>;
-      registerMobilerunMcp: (opts: { projectPath: string }) => Promise<{ success: boolean; configPath?: string; globalRegistered?: boolean; error?: string }>;
-      unregisterMobilerunMcp: (opts: { projectPath: string }) => Promise<{ success: boolean; configPath?: string; error?: string }>;
-      unregisterGlobalMobilerunMcp: () => Promise<{ success: boolean; configPath?: string; error?: string }>;
+      // ── BAKit: mobilerun MCP (per-target workspace config) ──
+      getMobilerunMcpStatus: (opts: { projectPath: string; target?: 'antigravity' | 'claude' | 'codex' }) => Promise<{ registered: boolean; configPath: string; pythonPath: string | null; globalRegistered: boolean; globalConfigPath: string; error?: string }>;
+      registerMobilerunMcp: (opts: { projectPath: string; target?: 'antigravity' | 'claude' | 'codex' }) => Promise<{ success: boolean; configPath?: string; globalRegistered?: boolean; error?: string }>;
+      unregisterMobilerunMcp: (opts: { projectPath: string; target?: 'antigravity' | 'claude' | 'codex' }) => Promise<{ success: boolean; configPath?: string; error?: string }>;
+      unregisterGlobalMobilerunMcp: (opts?: { target?: 'antigravity' | 'claude' | 'codex' }) => Promise<{ success: boolean; configPath?: string; error?: string }>;
 
       // ── BAKit: Python + mobilerun install (app-managed venvs under %LOCALAPPDATA%/BA Space/mobilerun) ──
       getMobilerunSetupStatus: () => Promise<MobilerunSetupStatus>;
       installMobilerun: () => Promise<{ success: boolean; status?: MobilerunSetupStatus; error?: string }>;
       onMobilerunSetupLog: (callback: (line: string) => void) => () => void;
 
-      // ── BAKit: figma-mcp-android as a workspace plugin (.agents/plugins/figma) ──
-      getFigmaMcpStatus: (opts: { projectPath: string }) => Promise<{ registered: boolean; configPath: string; globalRegistered: boolean; globalConfigPath: string | null; error?: string }>;
-      registerFigmaMcp: (opts: { projectPath: string }) => Promise<{ success: boolean; skipped?: boolean; configPath?: string; globalConfigPath?: string | null; error?: string }>;
-      unregisterFigmaMcp: (opts: { projectPath: string }) => Promise<{ success: boolean; configPath?: string; globalConfigPath?: string | null; error?: string }>;
+      // ── BAKit: figma-mcp-android (per-target workspace config) ──
+      getFigmaMcpStatus: (opts: { projectPath: string; target?: 'antigravity' | 'claude' | 'codex' }) => Promise<{ registered: boolean; configPath: string; globalRegistered: boolean; globalConfigPath: string | null; error?: string }>;
+      registerFigmaMcp: (opts: { projectPath: string; target?: 'antigravity' | 'claude' | 'codex' }) => Promise<{ success: boolean; skipped?: boolean; configPath?: string; globalConfigPath?: string | null; error?: string }>;
+      unregisterFigmaMcp: (opts: { projectPath: string; target?: 'antigravity' | 'claude' | 'codex' }) => Promise<{ success: boolean; configPath?: string; globalConfigPath?: string | null; error?: string }>;
 
-      // ── BAKit: delegation block in the project's AGENTS.md ──
-      getAgentsMdBlockStatus: (opts: { projectPath: string; sourcePath: string }) => Promise<{ installed: boolean; current: boolean; sourceExists: boolean; agentsMdPath: string }>;
-      applyAgentsMdBlock: (opts: { projectPath: string; sourcePath: string }) => Promise<{ success: boolean; created?: boolean; agentsMdPath?: string; error?: string }>;
-      removeAgentsMdBlock: (opts: { projectPath: string }) => Promise<{ success: boolean; deleted?: boolean; agentsMdPath?: string; error?: string }>;
+      // ── BAKit: delegation block in AGENTS.md / CLAUDE.md ──
+      getAgentsMdBlockStatus: (opts: { projectPath: string; sourcePath: string; target?: 'antigravity' | 'claude' | 'codex' }) => Promise<{ installed: boolean; current: boolean; sourceExists: boolean; agentsMdPath: string }>;
+      applyAgentsMdBlock: (opts: { projectPath: string; sourcePath: string; target?: 'antigravity' | 'claude' | 'codex' }) => Promise<{ success: boolean; created?: boolean; agentsMdPath?: string; error?: string }>;
+      removeAgentsMdBlock: (opts: { projectPath: string; target?: 'antigravity' | 'claude' | 'codex' }) => Promise<{ success: boolean; deleted?: boolean; agentsMdPath?: string; error?: string }>;
 
       // ── Project Metadata, Assets & ADB ──
       updateProjectMetadata: (projectPath: string, metadata: {
@@ -437,6 +442,29 @@ declare global {
         dumpPath?: string;
         relativeScreenshot?: string;
         relativeDump?: string;
+        error?: string;
+      }>;
+      deviceListPackages: (opts?: { serial?: string; includeSystem?: boolean }) => Promise<{
+        success: boolean;
+        serial?: string;
+        packages?: string[];
+        error?: string;
+      }>;
+      devicePullApk: (opts: {
+        projectPath: string;
+        packageName: string;
+        serial?: string;
+        competitorId?: string;
+      }) => Promise<{
+        success: boolean;
+        apkPath?: string;
+        apkName?: string;
+        apkSize?: number;
+        packageName?: string;
+        appName?: string;
+        serial?: string;
+        splitCount?: number;
+        isSplit?: boolean;
         error?: string;
       }>;
       deviceInstallApk: (opts: { serial?: string; apkPath: string }) => Promise<{ success: boolean; output?: string; error?: string }>;

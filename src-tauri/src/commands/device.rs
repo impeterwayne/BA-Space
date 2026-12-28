@@ -69,6 +69,76 @@ pub async fn device_capture_ui(state: State<'_, AppState>, options: Value) -> Re
 }
 
 #[tauri::command]
+pub async fn device_list_packages(state: State<'_, AppState>, opts: Option<Value>) -> Result<Value, String> {
+    let serial = opts
+        .as_ref()
+        .and_then(|v| v.get("serial"))
+        .and_then(|v| v.as_str());
+    let include_system = opts
+        .as_ref()
+        .and_then(|v| v.get("includeSystem"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    Ok(state.device_service.list_packages(serial, include_system).await)
+}
+
+#[tauri::command]
+pub async fn device_pull_apk(state: State<'_, AppState>, opts: Value) -> Result<Value, String> {
+    let project_path = opts.get("projectPath").and_then(|v| v.as_str()).unwrap_or("");
+    let package_name = opts.get("packageName").and_then(|v| v.as_str()).unwrap_or("");
+    let serial = opts.get("serial").and_then(|v| v.as_str());
+    let competitor_id = opts
+        .get("competitorId")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let result = state
+        .device_service
+        .pull_apk_from_device(project_path, package_name, serial)
+        .await;
+
+    if result.get("success").and_then(|v| v.as_bool()).unwrap_or(false) {
+        if let Some(cid) = competitor_id {
+            if let Some(apk_path) = result.get("apkPath").and_then(|v| v.as_str()) {
+                let link_res = state.workspace_service.link_competitor_apk(
+                    project_path,
+                    cid,
+                    &json!({
+                        "path": apk_path,
+                        "name": result.get("apkName"),
+                        "size": result.get("apkSize"),
+                    }),
+                );
+                let existing_pkg = link_res
+                    .get("competitor")
+                    .and_then(|c| c.get("packageName"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim();
+                if existing_pkg.is_empty() {
+                    if let Some(resolved_pkg) = result
+                        .get("packageName")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty())
+                    {
+                        state.workspace_service.update_project_competitor(
+                            project_path,
+                            &json!({
+                                "id": cid,
+                                "packageName": resolved_pkg,
+                            }),
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(result)
+}
+
+#[tauri::command]
 pub async fn device_install_apk(state: State<'_, AppState>, opts: Value) -> Result<Value, String> {
     let serial = opts.get("serial").and_then(|v| v.as_str());
     let apk_path = opts.get("apkPath").and_then(|v| v.as_str()).unwrap_or("");
